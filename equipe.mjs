@@ -19,9 +19,46 @@ async function dashboard(){
  try {products=await api('/api/equipe/produtos');}
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
  $('logout').hidden=false;
- area.innerHTML=toolbar()+'<h2>Produtos</h2><button class="primary" id="newProduct">Cadastrar produto</button><div class="staffList">'+products.map(p=>'<article class="productRow"><div><strong>'+e(p.name)+'</strong><p>'+e(p.ref)+' · '+e(p.category)+' · '+(p.active?'Ativo':'Inativo')+'</p></div><button class="secondary" data-edit="'+e(p.ref)+'">Editar</button></article>').join('')+'</div>';
+ area.innerHTML=toolbar()+`<h2>Produtos</h2><button class="primary" id="newProduct">Cadastrar produto</button>
+ <p id="productFeedback" role="status"></p>
+ <div class="staffList">${products.map(p=>`<article class="productRow">
+  <div><strong>${e(p.name)}</strong><p>${e(p.ref)} · ${e(p.category)} · ${p.active?'Ativo':'Inativo'}</p></div>
+  <div class="toolbar">
+   <button class="secondary" data-edit="${e(p.ref)}">Editar</button>
+   <button class="secondary" data-action="${p.active?'inativar':'reativar'}" data-ref="${e(p.ref)}">${p.active?'Inativar':'Reativar'}</button>
+   <button class="linkButton" data-action="excluir" data-ref="${e(p.ref)}">Excluir</button>
+  </div></article>`).join('')||'<p>Nenhum produto cadastrado.</p>'}</div>
+ <dialog id="deleteProduct" aria-labelledby="deleteProductTitle"><div class="dialogTop"><h2 id="deleteProductTitle">Excluir produto?</h2></div><p id="deleteProductNote"></p>
+ <div class="toolbar"><button type="button" class="secondary" id="cancelDelete" autofocus>Cancelar</button><button type="button" class="primary" id="confirmDelete">Confirmar exclusão</button></div></dialog>`;
  bind();$('newProduct').onclick=()=>editor();
  for(const button of area.querySelectorAll('[data-edit]'))button.onclick=()=>editor(products.find(p=>p.ref===button.dataset.edit));
+ const confirm=$('deleteProduct');
+ $('cancelDelete').onclick=()=>confirm.close();
+ for(const button of area.querySelectorAll('[data-action]')){
+  button.onclick=()=>{
+   const {action,ref}=button.dataset;
+   if(action!=='excluir'){changeProduct(button,action,ref);return;}
+   const product=products.find(p=>p.ref===ref);
+   if(!product)return;
+   $('deleteProductNote').textContent='Excluir '+product.name+' ('+ref+') do catálogo? Para ocultar e poder recuperar depois, escolha Inativar na lista.';
+   $('confirmDelete').onclick=()=>{confirm.close();changeProduct(button,action,ref);};
+   confirm.showModal();
+  };
+ }
+}
+async function changeProduct(button,action,ref){
+ const status=$('productFeedback');
+ button.disabled=true;
+ status.className='';status.textContent='Atualizando produto…';
+ try{
+  await api('/api/equipe/produtos/acao','POST',{action,ref});
+  if(!status.isConnected)return;
+  await dashboard();
+  const message=$('productFeedback');
+  if(message)message.textContent={inativar:'Produto inativado.',reativar:'Produto reativado.',excluir:'Produto excluído.'}[action];
+ }catch(error){
+  status.className='error';status.textContent=error.message;
+ }finally{button.disabled=false;}
 }
 function fileData(file){
  return new Promise((resolve,reject)=>{

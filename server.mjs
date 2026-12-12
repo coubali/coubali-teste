@@ -131,6 +131,14 @@ function publicOrder(saved){return {number:saved.number,status:saved.status,summ
 const files={'/':'index.html','/equipe':'equipe.html','/site.css':'site.css','/loja.mjs':'loja.mjs','/equipe.mjs':'equipe.mjs','/shared.mjs':'shared.mjs','/ui.mjs':'ui.mjs',
  '/assets/logo.png':'assets/logo.png','/assets/wallet.jpg':'assets/wallet.jpg'};
 for(let i=0;i<6;i++) files['/assets/demo-'+i+'.jpg']='assets/demo-'+i+'.jpg';
+async function readSiteFile(relative) {
+ try {
+  return await readFile(join(root,relative));
+ }catch(error){
+  if(error.code!=='ENOENT'||!relative.startsWith('assets/')) throw error;
+  return readFile(join(root,relative.slice('assets/'.length)));
+ }
+}
 const types={html:'text/html',css:'text/css',mjs:'text/javascript',jpg:'image/jpeg',png:'image/png'};
 let attempts=[];
 const app=createServer(async(req,res)=>{
@@ -147,7 +155,7 @@ const app=createServer(async(req,res)=>{
    const current=db.prepare('SELECT value FROM settings WHERE key=?').get('hero_photo')?.value;
    const data=current&&/^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(current);
    const type=data?data[1]:'image/jpeg';
-   const bytes=data?Buffer.from(data[2],'base64'):await readFile(join(root,'assets/demo-0.jpg'));
+   const bytes=data?Buffer.from(data[2],'base64'):await readSiteFile('assets/demo-0.jpg');
    return res.writeHead(200,{...headers,'Content-Type':type}).end(bytes);
   }
   if(req.method==='GET'&&path==='/api/catalogo') return send(res,200,list().filter(p=>p.active));
@@ -178,6 +186,20 @@ const app=createServer(async(req,res)=>{
    if(req.method==='POST'&&path==='/api/equipe/sair'){
     sessions.delete(id);return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});
    }
+   if(req.method==='POST'&&path==='/api/equipe/produtos/acao'){
+    const input=await body(req),ref=clean(input?.ref,50),action=input?.action;
+    if(!ref||!['inativar','reativar','excluir'].includes(action)) problem(400,'Escolha uma ação e uma referência válidas.');
+    const stored=db.prepare('SELECT payload FROM products WHERE ref=?').get(ref);
+    if(!stored) problem(404,'Produto não encontrado. Atualize a lista.');
+    if(action==='excluir'){
+     db.prepare('DELETE FROM products WHERE ref=?').run(ref);
+    }else{
+     const value=JSON.parse(stored.payload);
+     value.active=action==='reativar';
+     db.prepare('UPDATE products SET payload=? WHERE ref=?').run(JSON.stringify(value),ref);
+    }
+    return send(res,200,{ok:true});
+   }
    if(req.method==='PUT'&&path==='/api/equipe/produtos'){
     const input=await body(req), original=clean(input?.original,50);
     const previous=original?db.prepare('SELECT payload FROM products WHERE ref=?').get(original):null;
@@ -192,7 +214,7 @@ const app=createServer(async(req,res)=>{
   }
   if(req.method==='GET'&&Object.hasOwn(files,path)){
    const relative=files[path],type=types[relative.split('.').pop()];
-   try {const bytes=await readFile(join(root,relative));return res.writeHead(200,{...headers,'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')}).end(bytes);}
+   try {const bytes=await readSiteFile(relative);return res.writeHead(200,{...headers,'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')}).end(bytes);}
    catch(error){if(error.code!=='ENOENT') throw error;}
   }
   send(res,404,{message:'Página não encontrada.'});
