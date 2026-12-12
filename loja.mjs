@@ -1,0 +1,189 @@
+import {$,escape as e,image,api} from './ui.mjs';
+import {money,fields,validateProfile,paymentNote,variantPhoto} from './shared.mjs';
+const dialog=$('dialog');
+let catalog=[], focusCategory='Todos', subcategory='', cart=[];
+let draft={}, pending, requestToken, toastTimer;
+const cartKey='coubali.v1.cart';
+try {const saved=JSON.parse(localStorage.getItem(cartKey));if(Array.isArray(saved))cart=saved.filter(x=>typeof x?.ref==='string'&&typeof x.id==='string'&&Number.isSafeInteger(x.quantity)&&x.quantity>0);}catch{}
+const find=(ref,id)=>{const p=catalog.find(x=>x.ref===ref);return {p,v:p?.variants.find(x=>x.id===id)};};
+const price=p=>p.sale||p.price;
+const priceHtml=p=>(p.sale?'<del>'+money(p.price)+'</del> ':'')+money(price(p));
+const currentRows=()=>cart.map(item=>({...item,...find(item.ref,item.id)}));
+const total=()=>currentRows().reduce((sum,item)=>sum+(item.p&&item.v?price(item.p)*item.quantity:0),0);
+const currencyTotal=()=>'<div class="subtotal"><span>Subtotal</span><strong>'+money(total())+'</strong></div>';
+const normalized=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function remember(){
+ try {localStorage.setItem(cartKey,JSON.stringify(cart));}catch{}
+ $('count').textContent=cart.reduce((sum,item)=>sum+item.quantity,0);
+}
+function notice(text){$('toast').textContent=text;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',3000);}
+function modal(title,html){
+ const open=dialog.open;
+ dialog.innerHTML='<div class="dialogTop"><h2 id="dialog-title">'+e(title)+'</h2><button type="button" id="close" class="close" aria-label="Fechar">×</button></div>'+html;
+ $('close').onclick=()=>dialog.close();
+ if(!open)dialog.showModal();
+ dialog.scrollTop=0;
+}
+function render(){
+ const categories=[...new Set(['Todos','Bolsas','Calçados','Acessórios','Promoções',...catalog.map(p=>p.category)])];
+ $('filters').innerHTML=categories.map(name=>'<button class="pill" type="button" data-category="'+e(name)+'" aria-pressed="'+(name===focusCategory)+'">'+e(name)+'</button>').join('');
+ const sub=[...new Set(catalog.filter(p=>p.category===focusCategory&&p.subcategory).map(p=>p.subcategory))];
+ if(!sub.includes(subcategory))subcategory='';
+ $('subcategoryWrap').hidden=!sub.length;
+ $('subcategory').innerHTML='<option value="">Todas</option>'+sub.map(name=>'<option value="'+e(name)+'"'+(name===subcategory?' selected':'')+'>'+e(name)+'</option>').join('');
+ const query=normalized($('search').value.trim());
+ const items=catalog.filter(p=>(focusCategory==='Todos'||(focusCategory==='Promoções'?p.sale>0:p.category===focusCategory))
+  &&(!subcategory||p.subcategory===subcategory)&&normalized([p.name,p.ref,p.category,p.subcategory].join(' ')).includes(query));
+ $('results').textContent=items.length===1?'1 produto':items.length+' produtos';
+ $('grid').innerHTML=items.map(p=>{
+  const url='/?produto='+encodeURIComponent(p.ref);
+  return '<article class="card"><a class="media" data-product href="'+url+'" aria-label="Ver '+e(p.name)+'">'+image(p.photo,p.name)+(p.sale?'<span class="badge">Promoção</span>':'')+'</a><p class="muted">'+e(p.category)+' · '+e(p.ref)+'</p><a class="title" data-product href="'+url+'">'+e(p.name)+'</a><p class="price">'+priceHtml(p)+'</p></article>';
+ }).join('')||'<p>Nenhum produto encontrado.</p>';
+}
+function detail(p) {
+ let color='',size='';
+ const colorList=[...new Set(p.variants.map(v=>v.color))];
+ modal(p.name,`<div class="detail"><div>
+  <div id="gallery" class="gallery" tabindex="0" aria-label="Fotos do produto"></div><div id="gallerySteps" class="gallerySteps" hidden><button type="button" class="secondary" id="previous">Anterior</button><span id="position" class="muted"></span><button type="button" class="secondary" id="next">Próxima</button></div>
+  <section id="colors" ${p.colors?'':'hidden'}><h3>Escolha a cor</h3><div class="options">${colorList.map(name=>{const swatch=p.variants.find(v=>v.color===name&&v.swatch)?.swatch;return '<button type="button" class="pill" data-color="'+e(name)+'" aria-pressed="false">'+(swatch?image(swatch,'','optionSwatch'):'')+e(name)+'</button>';}).join('')}</div></section>
+ </div><div><p class="muted">Referência ${e(p.ref)}</p><p class="price">${priceHtml(p)}</p><p>${e(p.description)}</p>
+  <section id="sizes" hidden><h3>Escolha a numeração</h3><div class="options" id="sizeOptions"></div></section>
+  <p class="muted" id="stock" aria-live="polite"></p><p class="error" id="productError" role="alert"></p>
+  <button type="button" class="primary" id="add" disabled>Adicionar ao carrinho</button>
+ </div></div>`);
+ const gallery=$('gallery');
+ let number=0,totalPhotos=0;
+ function move(to){gallery.scrollLeft=Math.max(0,Math.min(totalPhotos-1,to))*gallery.clientWidth;}
+ function galleryState() {
+  number=gallery.clientWidth?Math.round(gallery.scrollLeft/gallery.clientWidth):0;
+  $('position').textContent=(number+1)+' de '+totalPhotos;
+  $('previous').disabled=number===0;$('next').disabled=number>=totalPhotos-1;
+ }
+ function photos(){
+  const cover=p.photo?[p.photo]:[];
+  const visible=color?p.variants.filter(v=>v.color===color):p.colors?[]:p.variants.filter(v=>!size||v.size===size);
+  const sources=[...new Set([...(color?[]:cover),...visible.flatMap(v=>v.photos)])];
+  totalPhotos=sources.length;
+  gallery.innerHTML=sources.map((src,i)=>image(src,p.name+(color?' · '+color:'')+' · Foto '+(i+1))).join('')||image('',p.name);
+  gallery.scrollLeft=0;$('gallerySteps').hidden=totalPhotos<2;galleryState();
+ }
+ gallery.addEventListener('scroll',galleryState);
+ gallery.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();move(number+(event.key==='ArrowRight'?1:-1));}});
+ $('previous').onclick=()=>move(number-1);$('next').onclick=()=>move(number+1);
+ const current=()=>p.variants.find(v=>v.color===color&&v.size===size);
+ function choices(){
+  const eligible=p.variants.filter(v=>v.color===color);
+  $('sizes').hidden=!p.sizes||(p.colors&&!color);
+  $('sizeOptions').innerHTML=p.sizes?eligible.map(v=>'<button type="button" class="pill" data-size="'+e(v.size)+'" aria-pressed="'+(size===v.size)+'"'+(v.stock?'':' disabled')+'>'+e(v.size)+(v.stock?'':'<span class="soldText">Esgotado</span>')+'</button>').join(''):'';
+  for(const button of $('colors').querySelectorAll('[data-color]'))button.setAttribute('aria-pressed',String(button.dataset.color===color));
+  const selected=current(), inCart=selected?cart.find(x=>x.ref===p.ref&&x.id===selected.id)?.quantity||0:0;
+  $('add').disabled=!selected||inCart>=selected.stock;
+  $('stock').textContent=selected?(selected.stock===0?'Combinação esgotada':inCart>=selected.stock?'Limite disponível já no carrinho':selected.stock+' em estoque'):p.colors&&!color?'Selecione uma cor.':p.sizes?'Selecione a numeração.':'';
+ }
+ $('colors').onclick=event=>{
+  const button=event.target.closest('[data-color]');if(!button)return;
+  color=button.dataset.color;
+  if(p.sizes&&!p.variants.some(v=>v.color===color&&v.size===size&&v.stock>0))size='';
+  photos();choices();
+ };
+ $('sizeOptions').onclick=event=>{
+  const button=event.target.closest('[data-size]');if(!button||button.disabled)return;
+  size=button.dataset.size;if(!p.colors)photos();choices();
+  [...$('sizeOptions').children].find(x=>x.dataset.size===size)?.focus();
+ };
+ $('add').onclick=()=>{
+  const v=current();if(!v||!v.stock)return;
+  const line=cart.find(x=>x.ref===p.ref&&x.id===v.id);
+  if((line?.quantity||0)>=v.stock)return;
+  if(line)line.quantity++;else cart.push({ref:p.ref,id:v.id,quantity:1});
+  remember();choices();notice('Produto adicionado ao carrinho.');
+  dialog.close();
+ };
+ photos();choices();
+}
+function showCart(message=''){
+ const rows=currentRows();
+ modal('Carrinho',rows.length?`<p class="error" role="alert">${e(message)}</p><div id="lines">${rows.map(({p,v,ref,quantity},i)=>{
+  const available=p&&v&&quantity<=v.stock;
+  return '<article class="cartLine">'+image(variantPhoto(p,v),p?.name||ref)+'<div><strong>'+e(p?.name||ref)+'</strong><p class="muted">'+[ref,v?.color,v?.size?'Nº '+v.size:''].filter(Boolean).map(e).join(' · ')+'</p><p>'+(p?money(price(p))+' por unidade':'Produto indisponível')+'</p>'+(!available?'<p class="error">Revise a disponibilidade dessa combinação.</p>':'')+'</div><div class="lineActions"><div class="qty"><button data-i="'+i+'" data-delta="-1" aria-label="Diminuir quantidade">−</button><span>'+quantity+'</span><button data-i="'+i+'" data-delta="1" aria-label="Aumentar quantidade" '+(!v||quantity>=v.stock?'disabled':'')+'>+</button></div><button class="linkButton" data-i="'+i+'" data-delta="0">Remover</button></div></article>';
+ }).join('')}</div>${currencyTotal()}<button class="primary" id="continue" ${rows.some(x=>!x.p||!x.v||x.quantity>x.v.stock)?'disabled':''}>Continuar para o cadastro</button>`:'<p>Seu carrinho está vazio.</p>');
+ if(!rows.length)return;
+ $('lines').onclick=event=>{
+  const button=event.target.closest('[data-i]');if(!button||button.disabled)return;
+  const {i,delta}=button.dataset, item=cart[Number(i)];
+  if(delta==='0'||(delta==='-1'&&item.quantity===1))cart.splice(Number(i),1);else item.quantity+=Number(delta);
+  remember();showCart();
+  (dialog.querySelector('[data-i="'+i+'"][data-delta="'+delta+'"]:not(:disabled)')||$('continue')||$('close')).focus();
+ };
+ $('continue').onclick=checkout;
+}
+function showErrors(errors){
+ let first;
+ for(const [key] of fields){
+  const input=$('field-'+key),span=$('error-'+key);
+  span.textContent=errors[key]||'';
+  if(errors[key]){input.setAttribute('aria-invalid','true');first ||= input;}else input.removeAttribute('aria-invalid');
+ }
+ first?.focus();
+}
+function checkout(){
+ modal('Cadastro para o pedido',`<section class="checkout"><button class="linkButton" type="button" id="back">Voltar ao carrinho</button><p class="muted">Prévia privada. Preencha somente com dados fictícios.</p>
+ <form id="profile" novalidate><div class="formGrid">${fields.map(([key,label,type,auto,mode])=>'<label class="field" for="field-'+key+'">'+label+'<input id="field-'+key+'" name="'+key+'" type="'+type+'" autocomplete="'+auto+'"'+(mode?' inputmode="'+mode+'"':'')+(key!=='email'?' required':'')+' maxlength="160" aria-describedby="error-'+key+'" value="'+e(draft[key])+'"><span class="fieldError" id="error-'+key+'"></span></label>').join('')}</div>
+ ${currencyTotal()}<p>${paymentNote}</p><p class="muted">O teste registra a solicitação e mostra o resumo que seria enviado pelo WhatsApp.</p><button type="submit" id="finish" class="primary" disabled>Simular finalização pelo WhatsApp</button><p class="error" role="alert" id="failed"></p></form></section>`);
+ const form=$('profile'), submit=$('finish');
+ function sync(){draft=Object.fromEntries(new FormData(form));submit.disabled=Boolean(pending);}
+ sync();
+ form.oninput=event=>{
+  sync();const name=event.target.name;
+  const error=validateProfile(draft)[name];
+  if(event.target.hasAttribute('aria-invalid')&&!error){event.target.removeAttribute('aria-invalid');$('error-'+name).textContent='';}
+ };
+ $('back').onclick=()=>{sync();showCart();};
+ form.onsubmit=async event=>{
+  event.preventDefault();if(pending)return;sync();
+  const errors=validateProfile(draft);
+  if(Object.keys(errors).length){showErrors(errors);return;}
+  showErrors({});
+  const items=cart.map(({ref,id,quantity})=>({ref,id,quantity}));
+  const signature=JSON.stringify({items,profile:draft});
+  if(requestToken?.signature!==signature)requestToken={token:crypto.randomUUID(),signature};
+  const token=requestToken.token;
+  pending=true;submit.disabled=true;$('close').disabled=true;$('back').disabled=true;$('failed').textContent='';
+  try {
+   const result=await api('/api/pedidos','POST',{token,items,profile:draft});
+   cart=[];draft={};requestToken=null;remember();
+   modal('Solicitação '+result.number,`<section class="finish"><p><strong>${e(result.status)}</strong></p><p>Resumo de teste. Nenhuma mensagem será enviada.</p><pre>${e(result.summary)}</pre><p>A equipe pode consultar a ficha e as fotos pelo número da solicitação.</p></section>`);
+  }catch(error){
+   if(!form.isConnected)return;
+   if(error.errors)showErrors(error.errors);
+   $('failed').textContent=error.message;
+   if(error.status===409)await refresh().catch(()=>{});
+  }finally{pending=false;if(form.isConnected){submit.disabled=false;$('close').disabled=false;$('back').disabled=false;}}
+ };
+}
+function openFromUrl(){
+ const ref=new URL(location.href).searchParams.get('produto');
+ if(!ref)return;
+ const product=catalog.find(p=>p.ref===ref);
+ if(product)detail(product);else notice('Produto indisponível.');
+}
+dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
+dialog.addEventListener('close',()=>{
+ const url=new URL(location.href);
+ if(url.searchParams.has('produto')){url.searchParams.delete('produto');history.replaceState(null,'',url);}
+});
+document.addEventListener('click',event=>{
+ const category=event.target.closest('[data-category]');
+ if(category){focusCategory=category.dataset.category;subcategory='';render();if(category.closest('nav'))$('catalogo').scrollIntoView();return;}
+ const link=event.target.closest('[data-product]');
+ if(link&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){
+  event.preventDefault();history.pushState(null,'',link.href);openFromUrl();
+ }
+});
+window.addEventListener('popstate',()=>{if(new URL(location.href).searchParams.has('produto'))openFromUrl();else if(dialog.open)dialog.close();});
+$('search').oninput=render;
+$('subcategory').onchange=event=>{subcategory=event.target.value;render();};
+$('cart').onclick=async()=>{if(pending)return;await refresh().catch(()=>{});showCart();};
+async function refresh(){catalog=await api('/api/catalogo');render();}
+remember();
+refresh().then(openFromUrl).catch(error=>$('results').textContent=error.message);

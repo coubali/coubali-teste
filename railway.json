@@ -1,0 +1,7 @@
+{
+  "deploy": {
+    "startCommand": "node server.mjs",
+    "healthcheckPath": "/saude",
+    "healthcheckTimeout": 60
+  }
+}

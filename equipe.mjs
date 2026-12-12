@@ -1,0 +1,200 @@
+import {$,escape as e,image,api} from './ui.mjs';
+import {fields,money} from './shared.mjs';
+const area=$('teamBody');
+let products=[];
+function login(){
+ $('logout').hidden=true;
+ area.innerHTML='<p class="muted">Use o código da equipe configurado no Railway.</p><form id="login"><label class="field">Código de acesso da equipe<input type="password" name="code" required autocomplete="current-password"></label><button class="primary">Entrar</button><p class="error" id="staffError" role="alert"></p></form>';
+ $('login').onsubmit=async event=>{
+  event.preventDefault();
+  try {await api('/api/login','POST',Object.fromEntries(new FormData(event.currentTarget)));if(location.hash.startsWith('#pedido-')){$('logout').hidden=false;await orders();}else await dashboard();}
+  catch(error){$('staffError').textContent=error.message;}
+ };
+}
+function toolbar(){
+ return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button></div>';
+}
+function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('storefront').onclick=storefront; }
+async function dashboard(){
+ try {products=await api('/api/equipe/produtos');}
+ catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
+ $('logout').hidden=false;
+ area.innerHTML=toolbar()+'<h2>Produtos</h2><button class="primary" id="newProduct">Cadastrar produto</button><div class="staffList">'+products.map(p=>'<article class="productRow"><div><strong>'+e(p.name)+'</strong><p>'+e(p.ref)+' · '+e(p.category)+' · '+(p.active?'Ativo':'Inativo')+'</p></div><button class="secondary" data-edit="'+e(p.ref)+'">Editar</button></article>').join('')+'</div>';
+ bind();$('newProduct').onclick=()=>editor();
+ for(const button of area.querySelectorAll('[data-edit]'))button.onclick=()=>editor(products.find(p=>p.ref===button.dataset.edit));
+}
+function fileData(file){
+ return new Promise((resolve,reject)=>{
+  if(file.size>15*1024*1024){reject(new Error('Cada arquivo pode ter até 15 MB.'));return;}
+  const reader=new FileReader();
+  const img=new Image();
+  img.onerror=()=>reject(new Error('Não foi possível abrir a foto. Escolha um arquivo JPG, PNG ou WebP.'));
+  img.onload=()=>{
+   try{
+    const canvas=document.createElement('canvas'),scale=Math.min(1,950/Math.max(img.naturalHeight,img.naturalWidth));
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fffefa';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    resolve(canvas.toDataURL('image/jpeg',0.83));
+   }catch{reject(new Error('Não foi possível preparar a foto.'));}
+  };
+  reader.onerror=()=>reject(new Error('Não foi possível ler a foto. Escolha o arquivo novamente.'));
+  reader.onload=()=>{img.src=reader.result;};
+  reader.readAsDataURL(file);
+ });
+}
+const accept='image/jpeg,image/png,image/webp';
+const input=(name,label,value='',type='text',extra='')=>'<label class="field">'+label+'<input name="'+name+'" type="'+type+'" value="'+e(value)+'" '+extra+'></label>';
+function editor(p){
+ const initial=p||{ref:'',name:'',category:'',subcategory:'',description:'',price:0,sale:0,active:true,colors:false,sizes:false,variants:[{stock:0}]};
+ const catList=[...new Set(['Bolsas','Calçados','Acessórios','Jaquetas',...products.map(x=>x.category)])];
+ const subList=[...new Set(products.map(x=>x.subcategory).filter(Boolean))];
+ area.innerHTML=toolbar()+`<h2>${p?'Editar produto':'Cadastrar produto'}</h2><form id="editor">
+ <div class="formGrid">${input('ref','Referência',initial.ref,'text','required maxlength="50"')}${input('name','Nome',initial.name,'text','required maxlength="100"')}
+ ${input('category','Categoria',initial.category,'text','list="categories" required maxlength="60"')}${input('subcategory','Subcategoria (opcional)',initial.subcategory,'text','list="subcategories" maxlength="60"')}
+ ${input('price','Preço em reais',initial.price?initial.price/100:'','number','required min="0.01" max="999999.99" step="0.01"')}${input('sale','Preço promocional (opcional)',initial.sale?initial.sale/100:'','number','min="0.01" max="999999.99" step="0.01"')}</div>
+ <datalist id="categories">${catList.map(x=>'<option value="'+e(x)+'"></option>').join('')}</datalist><datalist id="subcategories">${subList.map(x=>'<option value="'+e(x)+'"></option>').join('')}</datalist>
+ <label class="field">Descrição<textarea name="description" maxlength="1800">${e(initial.description)}</textarea></label>
+ <label class="field">Foto principal<input name="mainPhoto" type="file" accept="${accept}"></label>${initial.photo?image(initial.photo,'Foto principal atual','smallImage')+' <label><input type="checkbox" name="clearMain"> Remover foto principal atual</label>':''}
+ <div class="toolbar"><label><input name="active" type="checkbox" ${initial.active?'checked':''}> Visível na vitrine</label><label><input id="hasColor" name="colors" type="checkbox" ${initial.colors?'checked':''}> Tem cores</label><label><input id="hasSize" name="sizes" type="checkbox" ${initial.sizes?'checked':''}> Tem numeração/tamanho</label></div>
+ <h3>Combinações e estoque</h3><div id="variants"></div><div class="toolbar"><button class="secondary" type="button" id="newVariant">+ Adicionar combinação</button><button class="primary" id="saveProduct">Salvar produto</button></div>
+ <p class="error" role="alert" id="staffError"></p></form>`;
+ bind();
+ const variants=$('variants');
+ function setFields(){
+  const colors=$('hasColor').checked,sizes=$('hasSize').checked;
+  for(const row of variants.children){
+   for(const [key,visible] of [['color',colors],['size',sizes]]){
+    const control=row.querySelector('[name='+key+']');control.required=visible;control.closest('label').hidden=!visible;
+   }
+   row.querySelector('[name=swatch]').closest('label').hidden=!colors;
+  }
+  $('newVariant').hidden=!colors&&!sizes;
+ }
+ function addVariant(v={stock:0}){
+  const row=document.createElement('fieldset');
+  row.className='variant';
+  row.variant=v;
+  row.photos=[...(v.photos||[])];
+  row.innerHTML=`<legend>Variação</legend><div class="formGrid">${input('color','Cor',v.color)}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}</div>
+  <div class="variantPhotoField">
+   <label class="field">Adicionar fotos de detalhes<input name="photos" type="file" accept="${accept}" multiple></label>
+   <p class="muted">Escolha uma ou mais fotos por vez.  <span class="variantPhotoCount" aria-live="polite"></span></p>
+   <ul class="variantPhotos" aria-label="Fotos desta variação" hidden></ul>
+   <p class="error variantPhotoStatus" role="alert"></p>
+  </div>
+  <label class="field">Foto redonda da cor<input name="swatch" type="file" accept="${accept}"></label>${v.swatch?image(v.swatch,'Amostra atual','smallImage'):''}
+  <button class="linkButton" type="button">Remover combinação</button>`;
+  const gallery=row.querySelector('.variantPhotos');
+  const picker=row.querySelector('[name=photos]');
+  const status=row.querySelector('.variantPhotoStatus');
+  function renderPhotos(){
+   gallery.innerHTML=row.photos.map((src,index)=>'<li>'+image(src,'Foto '+(index+1),'smallImage')+
+    '<button class="linkButton" type="button" data-remove-photo="'+index+'" aria-label="Remover foto '+(index+1)+'">Remover</button></li>').join('');
+   gallery.hidden=!row.photos.length;
+   row.querySelector('.variantPhotoCount').textContent=row.photos.length+' de 10 fotos';
+  }
+  gallery.onclick=event=>{
+   const button=event.target.closest('[data-remove-photo]');
+   if(!button||row.loadingPhotos||$('saveProduct').disabled)return;
+   row.photos.splice(Number(button.dataset.removePhoto),1);
+   renderPhotos();
+   picker.focus();
+  };
+  picker.onchange=async()=>{
+   const selected=[...picker.files];
+   picker.value='';
+   if(!selected.length)return;
+   status.textContent='';
+   if(row.photos.length+selected.length>10){status.textContent='Esta variação aceita até 10 fotos.';return;}
+   row.loadingPhotos=true;picker.disabled=true;
+   try {
+    for(const file of selected)row.photos.push(await fileData(file));
+   }catch(error){status.textContent=error.message;}
+   finally{row.loadingPhotos=false;picker.disabled=false;renderPhotos();}
+  };
+  renderPhotos();
+  row.querySelector(':scope > button').onclick=()=>{
+   if(variants.children.length>1)row.remove();
+   else $('staffError').textContent='É necessário manter uma combinação.';
+  };
+  variants.append(row);setFields();
+  return row;
+ }
+ for(const v of initial.variants)addVariant(v);
+ $('hasColor').onchange=setFields;$('hasSize').onchange=setFields;
+ $('newVariant').onclick=()=>{const row=addVariant();row.querySelector($('hasColor').checked?'[name=color]':'[name=size]').focus();};
+ $('editor').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget,data=new FormData(form),errorLabel=$('staffError'),submit=$('saveProduct');
+  if(submit.disabled)return;
+  if([...variants.children].some(row=>row.loadingPhotos)){errorLabel.textContent='Aguarde as fotos terminarem de carregar e salve novamente.';return;}
+  submit.disabled=true;errorLabel.textContent='';
+  const dataFor=async (file,existing)=>file?.size?await fileData(file):existing||'';
+  try{
+   const value={original:p?.ref,ref:data.get('ref'),name:data.get('name'),category:data.get('category'),subcategory:data.get('subcategory'),description:data.get('description'),price:Math.round(Number(data.get('price'))*100),sale:Math.round(Number(data.get('sale'))*100),
+    active:data.has('active'),colors:data.has('colors'),sizes:data.has('sizes'),photo:await dataFor(data.get('mainPhoto'),data.has('clearMain')?'':p?.photo),variants:[]};
+   const lookup=(row,name)=>row.querySelector('[name='+name+']');
+   for(const row of variants.children){
+    const old=row.variant;
+    const photos=[...row.photos];
+    value.variants.push({id:old.id,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
+   }
+   await api('/api/equipe/produtos','PUT',value);
+   await dashboard();
+  }catch(error){errorLabel.textContent=error.message;}
+  finally{submit.disabled=false;}
+ };
+}
+function storefront(){
+ area.innerHTML=toolbar()+`<h2>Imagem de destaque da vitrine</h2>
+ <img class="bannerPreview" id="bannerPreview" src="/api/vitrine/imagem" alt="Prévia da imagem de destaque">
+ <form id="bannerForm">
+  <label class="field">Nova imagem<input id="bannerFile" type="file" accept="${accept}" required></label>
+  <p class="muted">JPG, PNG ou WebP. A imagem pode ser recortada para se ajustar à tela.</p>
+  <div class="toolbar"><button class="primary" id="saveBanner">Salvar imagem</button></div>
+  <p id="bannerStatus" role="status"></p>
+ </form>`;
+ bind();
+ const form=$('bannerForm'), picker=$('bannerFile'), button=$('saveBanner'), status=$('bannerStatus'), preview=$('bannerPreview');
+ let selected='';
+ picker.onchange=async()=>{
+  const file=picker.files[0];
+  selected='';status.textContent='';status.className='';button.disabled=true;
+  if(!file){preview.src='/api/vitrine/imagem';return;}
+  try {
+   const image=await fileData(file);
+   if(picker.files[0]!==file)return;
+   selected=image;preview.src=selected;button.disabled=false;
+  } catch(error) {
+   if(picker.files[0]!==file)return;
+   picker.value='';preview.src='/api/vitrine/imagem';
+   status.className='error';status.textContent=error.message;
+  }
+ };
+ form.onsubmit=async event=>{
+  event.preventDefault();if(!selected||button.disabled)return;
+  button.disabled=true;picker.disabled=true;status.className='';status.textContent='Salvando imagem…';
+  try {
+   await api('/api/equipe/vitrine/imagem','PUT',{photo:selected});
+   selected='';picker.value='';preview.src='/api/vitrine/imagem?v='+Date.now();
+   status.textContent='Imagem atualizada na vitrine.';
+  }catch(error){status.className='error';status.textContent=error.message;}
+  finally{button.disabled=!selected;picker.disabled=false;}
+ };
+}
+async function orders(){
+ try{
+  const values=await api('/api/equipe/pedidos');
+  area.innerHTML=toolbar()+'<h2>Solicitações</h2><p class="muted">Demonstração. As solicitações aguardam confirmação da equipe.</p>'+
+   (values.map(order=>`<details id="pedido-${e(order.number)}"><summary><strong>${e(order.number)}</strong> · ${e(order.status)} · ${money(order.subtotal)}</summary>
+    <dl>${fields.map(([key,label])=>'<dt>'+label+'</dt><dd>'+e(order.profile[key]||'—')+'</dd>').join('')}</dl>
+    ${order.items.map(item=>'<article class="cartLine">'+image(item.photo,item.name)+'<div><strong>'+e(item.name)+'</strong><p>'+[item.ref,item.color,item.size,item.quantity+' un.',money(item.price*item.quantity)].filter(Boolean).map(e).join(' · ')+'</p></div></article>').join('')}</details>`).join('')||'<p>Nenhuma solicitação registrada.</p>');
+  bind();
+  const selected=document.getElementById(location.hash.slice(1));
+  if(selected){selected.open=true;selected.scrollIntoView();}
+ }catch(error){if(error.status===401)login();else area.textContent=error.message;}
+}
+$('logout').onclick=async()=>{await api('/api/equipe/sair','POST',{});login();};
+if(location.hash.startsWith('#pedido-')){
+ try{await api('/api/equipe/produtos');$('logout').hidden=false;await orders();}catch{login();}
+}else await dashboard();
