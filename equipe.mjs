@@ -222,8 +222,8 @@ function storefront(){
 async function orders(){
  try{
   const values=await api('/api/equipe/pedidos');
-  area.innerHTML=toolbar()+'<h2>Solicitações</h2><p class="muted">Demonstração. As solicitações aguardam confirmação da equipe.</p>'+
-   (values.map(order=>`<details id="pedido-${e(order.number)}"><summary><strong>${e(order.number)}</strong> · ${e(order.status)} · ${money(order.subtotal)}</summary>
+  area.innerHTML=toolbar()+'<h2>Solicitações</h2><p class="muted">As solicitações aguardam confirmação da equipe.</p>'+
+   (values.map(order=>`<details id="pedido-${e(order.number)}"><summary><strong>${e(order.number)}</strong> · ${order.mode==='public'?'Pedido da loja':'Teste'} · ${e(order.status)} · ${money(order.subtotal)}</summary>
     <dl>${fields.map(([key,label])=>'<dt>'+label+'</dt><dd>'+e(order.profile[key]||'—')+'</dd>').join('')}</dl>
     ${order.items.map(item=>'<article class="cartLine">'+image(item.photo,item.name)+'<div><strong>'+e(item.name)+'</strong><p>'+[item.ref,item.color,item.size,item.quantity+' un.',money(item.price*item.quantity)].filter(Boolean).map(e).join(' · ')+'</p></div></article>').join('')}</details>`).join('')||'<p>Nenhuma solicitação registrada.</p>');
   bind();

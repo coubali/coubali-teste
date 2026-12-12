@@ -6,3 +6,9 @@ export function whatsAppSummary(order) {
  const summary = ['Olá! Gostaria de finalizar a solicitação '+order.number+'.','',...lines,'','Subtotal '+money(order.subtotal),'CEP '+order.cep].join('\n');
  return summary;
 }
+
+export function whatsAppUrl(summary) {
+ const url=new URL('https://wa.me/5575991118070');
+ url.searchParams.set('text',summary);
+ return url.href;
+}

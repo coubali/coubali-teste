@@ -1,6 +1,7 @@
 import {$,escape as e,image,api} from './ui.mjs';
 import {money,fields,validateProfile,paymentNote,variantPhoto} from './shared.mjs';
 const dialog=$('dialog');
+const isPublic=document.body.dataset.storeMode==='public';
 let catalog=[], focusCategory='Todos', subcategory='', cart=[];
 let draft={}, pending, requestToken, toastTimer;
 const cartKey='coubali.v1.cart';
@@ -127,9 +128,9 @@ function showErrors(errors){
  first?.focus();
 }
 function checkout(){
- modal('Cadastro para o pedido',`<section class="checkout"><button class="linkButton" type="button" id="back">Voltar ao carrinho</button><p class="muted">Prévia privada. Preencha somente com dados fictícios.</p>
+ modal('Cadastro para o pedido',`<section class="checkout"><button class="linkButton" type="button" id="back">Voltar ao carrinho</button><p class="muted">${isPublic?'Os dados deste cadastro ficam no painel da equipe para atender sua solicitação. O resumo enviado ao WhatsApp inclui os itens, o subtotal e o CEP.':'Prévia privada. Preencha somente com dados fictícios.'}</p>
  <form id="profile" novalidate><div class="formGrid">${fields.map(([key,label,type,auto,mode])=>'<label class="field" for="field-'+key+'">'+label+'<input id="field-'+key+'" name="'+key+'" type="'+type+'" autocomplete="'+auto+'"'+(mode?' inputmode="'+mode+'"':'')+(key!=='email'?' required':'')+' maxlength="160" aria-describedby="error-'+key+'" value="'+e(draft[key])+'"><span class="fieldError" id="error-'+key+'"></span></label>').join('')}</div>
- ${currencyTotal()}<p>${paymentNote}</p><p class="muted">O teste registra a solicitação e mostra o resumo que seria enviado pelo WhatsApp.</p><button type="submit" id="finish" class="primary" disabled>Simular finalização pelo WhatsApp</button><p class="error" role="alert" id="failed"></p></form></section>`);
+ ${currencyTotal()}<p>${paymentNote}</p><p class="muted">${isPublic?'A equipe confirma estoque, frete e pagamento pelo WhatsApp.':'O teste registra a solicitação e mostra o resumo que seria enviado pelo WhatsApp.'}</p><button type="submit" id="finish" class="primary" disabled>${isPublic?'Finalizar pelo WhatsApp':'Simular finalização pelo WhatsApp'}</button><p class="error" role="alert" id="failed"></p></form></section>`);
  const form=$('profile'), submit=$('finish');
  function sync(){draft=Object.fromEntries(new FormData(form));submit.disabled=Boolean(pending);}
  sync();
@@ -152,7 +153,8 @@ function checkout(){
   try {
    const result=await api('/api/pedidos','POST',{token,items,profile:draft});
    cart=[];draft={};requestToken=null;remember();
-   modal('Solicitação '+result.number,`<section class="finish"><p><strong>${e(result.status)}</strong></p><p>Resumo de teste. Nenhuma mensagem será enviada.</p><pre>${e(result.summary)}</pre><p>A equipe pode consultar a ficha e as fotos pelo número da solicitação.</p></section>`);
+   modal('Solicitação '+result.number,`<section class="finish"><p><strong>${e(result.status)}</strong></p>${result.whatsAppUrl?'<p>O WhatsApp será aberto com o resumo. Toque em Enviar para continuar.</p><a class="primary" href="'+e(result.whatsAppUrl)+'">Abrir WhatsApp da COUBALI</a>':'<p>Resumo de teste. Nenhuma mensagem será enviada.</p>'}<pre>${e(result.summary)}</pre><p>A equipe pode consultar a ficha e as fotos pelo número da solicitação.</p></section>`);
+   if(result.whatsAppUrl)location.assign(result.whatsAppUrl);
   }catch(error){
    if(!form.isConnected)return;
    if(error.errors)showErrors(error.errors);

@@ -6,19 +6,22 @@ import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {cleanProfile,validateProfile,variantPhoto} from './shared.mjs';
 import {seed} from './seed.mjs';
-import {whatsAppSummary} from './connector.mjs';
+import {whatsAppSummary,whatsAppUrl} from './connector.mjs';
 const root=fileURLToPath(new URL('.',import.meta.url));
 const domain=(process.env.COUBALI_TEST_DOMAIN||process.env.RAILWAY_PUBLIC_DOMAIN||'').trim();
+const storeMode=process.env.COUBALI_STORE_MODE||'test';
+const isPublic=storeMode==='public';
 const reviewPassword=process.env.COUBALI_REVIEW_PASSWORD;
 const code=process.env.COUBALI_STAFF_CODE;
 const volume=process.env.RAILWAY_VOLUME_MOUNT_PATH;
 const port=Number(process.env.PORT||3000);
 const configErrors=[];
+if(!['test','public'].includes(storeMode)) configErrors.push('COUBALI_STORE_MODE aceita somente test ou public.');
 if(!domain) configErrors.push('Domínio ausente: gere o domínio no Railway ou adicione COUBALI_TEST_DOMAIN com o endereço sem https://.');
 else if(!/^[a-z0-9.-]+\.up\.railway\.app$/i.test(domain)) configErrors.push('Domínio inválido: use o endereço do Railway, sem https:// nem barras.');
 if(!volume) configErrors.push('Volume ausente no ambiente: confira se o volume /data está conectado a este serviço.');
-if(!reviewPassword) configErrors.push('COUBALI_REVIEW_PASSWORD não foi definida.');
-else if(reviewPassword.length<16) configErrors.push('COUBALI_REVIEW_PASSWORD precisa de pelo menos 16 caracteres.');
+if(!isPublic&&!reviewPassword) configErrors.push('COUBALI_REVIEW_PASSWORD não foi definida.');
+else if(!isPublic&&reviewPassword.length<16) configErrors.push('COUBALI_REVIEW_PASSWORD precisa de pelo menos 16 caracteres.');
 if(!code) configErrors.push('COUBALI_STAFF_CODE não foi definida.');
 else if(code.length<16) configErrors.push('COUBALI_STAFF_CODE precisa de pelo menos 16 caracteres.');
 if(reviewPassword&&code&&reviewPassword===code) configErrors.push('COUBALI_REVIEW_PASSWORD e COUBALI_STAFF_CODE precisam ser diferentes.');
@@ -43,6 +46,8 @@ if(!db.prepare('SELECT 1 FROM settings WHERE key=?').get('seeded')){
  }catch(error){db.exec('ROLLBACK');throw error;}
 }
 const list=()=>db.prepare('SELECT payload FROM products ORDER BY rowid').all().map(row=>JSON.parse(row.payload));
+const demoRefs=new Set(seed.map(product=>product.ref.toUpperCase()));
+const visibleProducts=()=>list().filter(p=>p.active&&(!isPublic||!demoRefs.has(p.ref.toUpperCase())));
 const sessions=new Map();
 const digest=value=>createHash('sha256').update(value).digest();
 const authenticated=req=>{
@@ -50,7 +55,7 @@ const authenticated=req=>{
  return sessions.get(id)>Date.now()?id:null;
 };
 const cookie=(id,age)=>'coubali_staff='+id+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age='+age;
-const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow',
+const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',...(!isPublic?{'X-Robots-Tag':'noindex, nofollow'}:{}),
  'Content-Security-Policy':"default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'self'; form-action 'self'"};
 function send(res,status,value,extra={}){
  res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8',...extra}).end(JSON.stringify(value));
@@ -112,7 +117,7 @@ function order(input){
    if(existing.signature!==signature) problem(409,'Este código já foi utilizado em outra solicitação.');
    db.exec('COMMIT');return publicOrder(JSON.parse(existing.payload));
   }
-  const seen=new Set(),catalog=list().filter(p=>p.active);
+  const seen=new Set(),catalog=visibleProducts();
   const items=request.map(({ref,id,quantity})=>{
    const p=catalog.find(product=>product.ref===ref), v=p?.variants.find(variant=>variant.id===id);
    const key=JSON.stringify([ref,id]);
@@ -122,12 +127,12 @@ function order(input){
   });
   const subtotal=items.reduce((sum,item)=>sum+item.price*item.quantity,0);
   const result=db.prepare('INSERT INTO orders (token,signature,payload) VALUES (?,?,?)').run(token,signature,'{}');
-  const saved={number:'CB-'+String(result.lastInsertRowid).padStart(6,'0'),profile,cep:profile.cep,items,subtotal,created:new Date().toISOString(),status:'Aguardando confirmação'};
+  const saved={number:'CB-'+String(result.lastInsertRowid).padStart(6,'0'),profile,cep:profile.cep,items,subtotal,created:new Date().toISOString(),status:'Aguardando confirmação',mode:storeMode};
   db.prepare('UPDATE orders SET payload=? WHERE id=?').run(JSON.stringify(saved),result.lastInsertRowid);
   db.exec('COMMIT');return publicOrder(saved);
  }catch(error){db.exec('ROLLBACK');throw error;}
 }
-function publicOrder(saved){return {number:saved.number,status:saved.status,summary:whatsAppSummary(saved)};}
+function publicOrder(saved){const summary=whatsAppSummary(saved);return {number:saved.number,status:saved.status,summary,...(isPublic&&saved.mode==='public'?{whatsAppUrl:whatsAppUrl(summary)}:{})};}
 const files={'/':'index.html','/equipe':'equipe.html','/site.css':'site.css','/loja.mjs':'loja.mjs','/equipe.mjs':'equipe.mjs','/shared.mjs':'shared.mjs','/ui.mjs':'ui.mjs',
  '/assets/logo.png':'assets/logo.png','/assets/wallet.jpg':'assets/wallet.jpg'};
 for(let i=0;i<6;i++) files['/assets/demo-'+i+'.jpg']='assets/demo-'+i+'.jpg';
@@ -146,19 +151,19 @@ const app=createServer(async(req,res)=>{
   const path=new URL(req.url,origin).pathname;
   if(req.method==='GET'&&path==='/saude') return send(res,200,{ok:true});
   if(req.headers.host!==domain) return send(res,403,{message:'Endereço da prévia inválido.'});
-  const expected='Basic '+Buffer.from('coubali:'+reviewPassword).toString('base64');
-  if(!timingSafeEqual(digest(req.headers.authorization||''),digest(expected))) {
+  const expected=isPublic?'':'Basic '+Buffer.from('coubali:'+reviewPassword).toString('base64');
+  if(!isPublic&&!timingSafeEqual(digest(req.headers.authorization||''),digest(expected))) {
    return send(res,401,{message:'Prévia privada da COUBALI.'},{'WWW-Authenticate':'Basic realm="COUBALI teste privado", charset="UTF-8"'});
   }
   if(['POST','PUT'].includes(req.method)&&(req.headers.origin!==origin||req.headers['x-coubali']!=='1')) return send(res,403,{message:'Origem inválida.'});
   if(req.method==='GET'&&path==='/api/vitrine/imagem'){
    const current=db.prepare('SELECT value FROM settings WHERE key=?').get('hero_photo')?.value;
    const data=current&&/^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(current);
-   const type=data?data[1]:'image/jpeg';
-   const bytes=data?Buffer.from(data[2],'base64'):await readSiteFile('assets/demo-0.jpg');
+   const type=data?data[1]:isPublic?'image/png':'image/jpeg';
+   const bytes=data?Buffer.from(data[2],'base64'):await readSiteFile(isPublic?'assets/logo.png':'assets/demo-0.jpg');
    return res.writeHead(200,{...headers,'Content-Type':type}).end(bytes);
   }
-  if(req.method==='GET'&&path==='/api/catalogo') return send(res,200,list().filter(p=>p.active));
+  if(req.method==='GET'&&path==='/api/catalogo') return send(res,200,visibleProducts());
   if(req.method==='POST'&&path==='/api/pedidos') return send(res,201,order(await body(req)));
   if(req.method==='POST'&&path==='/api/login'){
    attempts=attempts.filter(t=>Date.now()-t<60000);
@@ -214,7 +219,14 @@ const app=createServer(async(req,res)=>{
   }
   if(req.method==='GET'&&Object.hasOwn(files,path)){
    const relative=files[path],type=types[relative.split('.').pop()];
-   try {const bytes=await readSiteFile(relative);return res.writeHead(200,{...headers,'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')}).end(bytes);}
+   try {
+    let bytes=await readSiteFile(relative);
+    if(type==='text/html'){
+     let markup=bytes.toString('utf8').replace(/<body>/,'<body data-store-mode="'+storeMode+'">');
+     if(isPublic) markup=markup.replace(/<div class="preview">[^<]+<\/div>/,'');
+     bytes=markup;
+    }
+    return res.writeHead(200,{...headers,'Content-Type':type+(type.startsWith('image/')?'':'; charset=utf-8')}).end(bytes);}
    catch(error){if(error.code!=='ENOENT') throw error;}
   }
   send(res,404,{message:'Página não encontrada.'});
@@ -223,5 +235,5 @@ const app=createServer(async(req,res)=>{
   if(!res.headersSent) send(res,error.status||500,{message:error.status?error.message:'Erro interno. Tente novamente.',...error.extra});
  }
 });
-app.listen(port,'0.0.0.0',()=>console.log('COUBALI: prévia privada iniciada.'));
+app.listen(port,'0.0.0.0',()=>console.log(isPublic?'COUBALI: loja pública iniciada.':'COUBALI: prévia privada iniciada.'));
 export {app};
