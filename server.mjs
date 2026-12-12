@@ -8,20 +8,28 @@ import {cleanProfile,validateProfile,variantPhoto} from './shared.mjs';
 import {seed} from './seed.mjs';
 import {whatsAppSummary} from './connector.mjs';
 const root=fileURLToPath(new URL('.',import.meta.url));
-const domain=process.env.RAILWAY_PUBLIC_DOMAIN;
+const domain=(process.env.COUBALI_TEST_DOMAIN||process.env.RAILWAY_PUBLIC_DOMAIN||'').trim();
 const reviewPassword=process.env.COUBALI_REVIEW_PASSWORD;
 const code=process.env.COUBALI_STAFF_CODE;
 const volume=process.env.RAILWAY_VOLUME_MOUNT_PATH;
-if(!domain||!volume||!reviewPassword||!code||
-   !/^[a-z0-9.-]+\.up\.railway\.app$/i.test(domain)||
-   reviewPassword.length<16||code.length<16||reviewPassword===code) {
- console.error('Configure o domínio Railway, o volume e dois códigos distintos de pelo menos 16 caracteres.');
+const port=Number(process.env.PORT||3000);
+const configErrors=[];
+if(!domain) configErrors.push('Domínio ausente: gere o domínio no Railway ou adicione COUBALI_TEST_DOMAIN com o endereço sem https://.');
+else if(!/^[a-z0-9.-]+\.up\.railway\.app$/i.test(domain)) configErrors.push('Domínio inválido: use o endereço do Railway, sem https:// nem barras.');
+if(!volume) configErrors.push('Volume ausente no ambiente: confira se o volume /data está conectado a este serviço.');
+if(!reviewPassword) configErrors.push('COUBALI_REVIEW_PASSWORD não foi definida.');
+else if(reviewPassword.length<16) configErrors.push('COUBALI_REVIEW_PASSWORD precisa de pelo menos 16 caracteres.');
+if(!code) configErrors.push('COUBALI_STAFF_CODE não foi definida.');
+else if(code.length<16) configErrors.push('COUBALI_STAFF_CODE precisa de pelo menos 16 caracteres.');
+if(reviewPassword&&code&&reviewPassword===code) configErrors.push('COUBALI_REVIEW_PASSWORD e COUBALI_STAFF_CODE precisam ser diferentes.');
+if(!Number.isInteger(port)||port<1||port>65535) configErrors.push('PORT deve ser um número de porta válido. Use 3000 para esta prévia.');
+if(configErrors.length){
+ for(const message of configErrors) console.error(message);
  process.exit(1);
 }
 const origin='https://'+domain;
 const data=resolve(volume);
 await mkdir(data,{recursive:true});
-const port=Number(process.env.PORT||3000);
 const db=new DatabaseSync(join(data,'coubali.sqlite'));
 db.exec(`PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS products(ref TEXT PRIMARY KEY COLLATE NOCASE,payload TEXT NOT NULL);
