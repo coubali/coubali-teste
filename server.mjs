@@ -54,6 +54,7 @@ const archivedTest=db.prepare(`UPDATE orders
    AND json_extract(payload,'$.profile.name')='Teste Automático Coubali'
    AND COALESCE(json_extract(payload,'$.archived'),0)=0`).run();
 if(archivedTest.changes===1) console.log('COUBALI: solicitação de teste CB-000001 arquivada.');
+const holidayThemeEnabled=()=>db.prepare('SELECT value FROM settings WHERE key=?').get('holiday_theme')?.value!=='off';
 const list=()=>db.prepare('SELECT payload FROM products ORDER BY rowid').all().map(row=>JSON.parse(row.payload));
 const demoRefs=new Set(seed.map(product=>product.ref.toUpperCase()));
 const visibleProducts=()=>list().filter(p=>p.active&&(!isPublic||!demoRefs.has(p.ref.toUpperCase())));
@@ -234,6 +235,16 @@ const app=createServer(async(req,res)=>{
   if(path.startsWith('/api/equipe')){
    const id=authenticated(req);
    if(!id) problem(401,'Entre com o código da equipe.');
+   if(path==='/api/equipe/vitrine/tema'){
+    if(req.method==='GET') return send(res,200,{enabled:holidayThemeEnabled()});
+    if(req.method==='PUT'){
+     const {enabled}=(await body(req))||{};
+     if(typeof enabled!=='boolean') problem(400,'Informe se o tema deve ficar ativado.');
+     db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+       .run('holiday_theme',enabled?'on':'off');
+     return send(res,200,{enabled});
+    }
+   }
    if(req.method==='PUT'&&path==='/api/equipe/vitrine/imagem'){
     const value=photo((await body(req))?.photo);
     if(!value.startsWith('data:image/')) problem(400,'Escolha uma imagem para a vitrine.');
@@ -278,6 +289,7 @@ const app=createServer(async(req,res)=>{
     let bytes=await readSiteFile(relative);
     if(type==='text/html'){
      let markup=bytes.toString('utf8').replace(/<body>/,'<body data-store-mode="'+storeMode+'">');
+     if(path==='/') markup=markup.replace(/<body /,'<body data-holiday-theme="'+(holidayThemeEnabled()?'on':'off')+'" ');
      if(isPublic) markup=markup.replace(/<div class="preview">[^<]+<\/div>/,'');
      bytes=markup;
     }

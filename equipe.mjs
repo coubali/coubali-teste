@@ -12,9 +12,9 @@ function login(){
  };
 }
 function toolbar(){
- return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button></div>';
+ return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button><button class="secondary" id="holidayTheme">Tema natalino</button></div>';
 }
-function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront; }
+function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront;$('holidayTheme').onclick=holidayTheme; }
 async function dashboard(){
  try {products=await api('/api/equipe/produtos');}
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
@@ -180,6 +180,39 @@ function editor(p){
    await dashboard();
   }catch(error){errorLabel.textContent=error.message;}
   finally{submit.disabled=false;}
+ };
+}
+async function holidayTheme(){
+ area.innerHTML=toolbar()+'<h2>Tema natalino</h2><p id="themeLoading" role="status">Carregando…</p>';
+ bind();
+ const loading=$('themeLoading');
+ let enabled;
+ try{
+  const result=await api('/api/equipe/vitrine/tema');
+  enabled=result.enabled;
+ }catch(error){
+  if(!loading.isConnected)return;
+  if(error.status===401){login();return;}
+  loading.className='error';loading.textContent=error.message;return;
+ }
+ if(!loading.isConnected)return;
+ area.innerHTML=toolbar()+'<h2>Tema natalino</h2><p id="themeStatus" role="status"></p><div class="toolbar"><button type="button" class="primary" id="toggleTheme"></button></div><p class="error" role="alert" id="themeError"></p>';
+ bind();
+ const toggle=$('toggleTheme'),status=$('themeStatus'),errorLabel=$('themeError');
+ function updateLabel(){
+  status.textContent=enabled?'A decoração natalina está visível na vitrine.':'A decoração natalina está desativada na vitrine.';
+  toggle.textContent=enabled?'Desativar tema natalino':'Ativar tema natalino';
+ }
+ updateLabel();
+ toggle.onclick=async()=>{
+  toggle.disabled=true;errorLabel.textContent='';
+  try{
+   enabled=(await api('/api/equipe/vitrine/tema','PUT',{enabled:!enabled})).enabled;
+   updateLabel();
+  }catch(error){
+   if(error.status===401&&toggle.isConnected){login();return;}
+   errorLabel.textContent=error.message;
+  }finally{toggle.disabled=false;}
  };
 }
 function storefront(){

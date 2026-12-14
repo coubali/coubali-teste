@@ -117,3 +117,12 @@ h3 { font-weight: 600; letter-spacing: -.012em; }
 .storeBenefits li { font-weight: 500; }
 
 .primary, .secondary, .pill, .cartButton { font-weight: 550; }
+
+/* Visual da vitrine quando a decoração de fim de ano está desligada. */
+[data-holiday-theme="off"] .festiveBackdrop,
+[data-holiday-theme="off"] .festiveHero .festiveLabel { display: none; }
+[data-holiday-theme="off"] .festiveHero { background: #f8f5ef; border-color: #eee8df; }
+[data-holiday-theme="off"] .festiveHero h1 span { color: #182840; }
+[data-holiday-theme="off"] .heroActions .primary { background: #203247; border-color: #203247; }
+[data-holiday-theme="off"] .heroActions .primary:hover { background: #142337; border-color: #142337; }
+
