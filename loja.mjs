@@ -42,10 +42,10 @@ function render(){
  }).join('')||'<p>Nenhum produto encontrado.</p>';
 }
 function detail(p) {
- let color='',size='';
  const colorList=[...new Set(p.variants.map(v=>v.color))];
+ let color=p.colors&&colorList.length===1?colorList[0]:'',size='';
  modal(p.name,`<div class="detail"><div>
-  <div id="gallery" class="gallery" tabindex="0" aria-label="Fotos do produto"></div><div id="gallerySteps" class="gallerySteps" hidden><button type="button" class="secondary" id="previous">Anterior</button><span id="position" class="muted"></span><button type="button" class="secondary" id="next">Próxima</button></div>
+  <div id="gallery" class="gallery" tabindex="0" aria-label="Fotos do produto. Use as setas do teclado para navegar."></div><div id="gallerySteps" class="gallerySteps" hidden><button type="button" class="secondary" id="previous">Anterior</button><span id="position" class="muted" aria-live="polite"></span><button type="button" class="secondary" id="next">Próxima</button></div>
   <section id="colors" ${p.colors?'':'hidden'}><h3>Escolha a cor</h3><div class="options">${colorList.map(name=>{const swatch=p.variants.find(v=>v.color===name&&v.swatch)?.swatch;return '<button type="button" class="pill" data-color="'+e(name)+'" aria-pressed="false">'+(swatch?image(swatch,'','optionSwatch'):'')+e(name)+'</button>';}).join('')}</div></section>
  </div><div><p class="muted">Referência ${e(p.ref)}</p><p class="price">${priceHtml(p)}</p><p>${e(p.description)}</p>
   <section id="sizes" hidden><h3>Escolha a numeração</h3><div class="options" id="sizeOptions"></div></section>
@@ -53,23 +53,62 @@ function detail(p) {
   <button type="button" class="primary" id="add" disabled>Adicionar ao carrinho</button>
  </div></div>`);
  const gallery=$('gallery');
- let number=0,totalPhotos=0;
- function move(to){gallery.scrollLeft=Math.max(0,Math.min(totalPhotos-1,to))*gallery.clientWidth;}
- function galleryState() {
-  number=gallery.clientWidth?Math.round(gallery.scrollLeft/gallery.clientWidth):0;
-  $('position').textContent=(number+1)+' de '+totalPhotos;
-  $('previous').disabled=number===0;$('next').disabled=number>=totalPhotos-1;
+ const cover=p.photo?[{src:p.photo,color:colorList.length===1?colorList[0]:''}]:[];
+ const slides=p.colors?colorList.flatMap(name=>{
+  const photos=[...new Set(p.variants.filter(v=>v.color===name).flatMap(v=>v.photos))];
+  if(!photos.length&&cover[0]?.color===name)photos.push(cover[0].src);
+  return (photos.length?photos:['']).map(src=>({src,color:name}));
+ }):[...new Set([...cover.map(photo=>photo.src),...p.variants.flatMap(v=>v.photos)])].map(src=>({src,color:''}));
+ if(p.colors&&cover.length&&!slides.some(slide=>slide.src===cover[0].src))slides.unshift(...cover);
+ if(!slides.length)slides.push({src:'',color:''});
+ gallery.innerHTML=slides.map((slide,i)=>slide.src
+  ?image(slide.src,p.name+(slide.color?' · '+slide.color:'')+' · Foto '+(i+1))
+  :'<div class="placeholder">'+(slide.color?'Sem foto para '+e(slide.color):'Foto indisponível')+'</div>').join('');
+ $('gallerySteps').hidden=slides.length<2;
+ let number=0,drag;
+ function applyColor(next){
+  color=next;
+  if(size&&!p.variants.some(v=>v.color===color&&v.size===size&&v.stock>0))size='';
+  choices();
  }
- function photos(){
-  const cover=p.photo?[p.photo]:[];
-  const visible=color?p.variants.filter(v=>v.color===color):p.colors?[]:p.variants.filter(v=>!size||v.size===size);
-  const sources=[...new Set([...(color?[]:cover),...visible.flatMap(v=>v.photos)])];
-  totalPhotos=sources.length;
-  gallery.innerHTML=sources.map((src,i)=>image(src,p.name+(color?' · '+color:'')+' · Foto '+(i+1))).join('')||image('',p.name);
-  gallery.scrollLeft=0;$('gallerySteps').hidden=totalPhotos<2;galleryState();
+ function display(index,selectColor){
+  number=index;
+  const slide=slides[number];
+  $('position').textContent=(slide.color?slide.color+' · ':'')+(number+1)+' de '+slides.length;
+  $('previous').disabled=number===0;$('next').disabled=number>=slides.length-1;
+  if(selectColor&&p.colors&&slide.color&&slide.color!==color)applyColor(slide.color);
  }
- gallery.addEventListener('scroll',galleryState);
- gallery.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();move(number+(event.key==='ArrowRight'?1:-1));}});
+ function move(to,selectColor=true){
+  const index=Math.max(0,Math.min(slides.length-1,to));
+  display(index,selectColor);
+  gallery.scrollLeft=index*gallery.clientWidth;
+ }
+ gallery.addEventListener('scroll',()=>{
+  if(drag||!gallery.clientWidth)return;
+  const index=Math.max(0,Math.min(slides.length-1,Math.round(gallery.scrollLeft/gallery.clientWidth)));
+  if(index!==number)display(index,true);
+ });
+ gallery.addEventListener('keydown',event=>{
+  if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();move(number+(event.key==='ArrowRight'?1:-1));}
+ });
+ gallery.addEventListener('pointerdown',event=>{
+  if(event.pointerType!=='mouse'||event.button!==0||slides.length<2)return;
+  drag={id:event.pointerId,x:event.clientX,left:gallery.scrollLeft,index:number};
+  gallery.setPointerCapture(event.pointerId);
+  gallery.classList.add('dragging');
+ });
+ gallery.addEventListener('pointermove',event=>{
+  if(drag?.id===event.pointerId)gallery.scrollLeft=drag.left+drag.x-event.clientX;
+ });
+ function finishDrag(event){
+  if(drag?.id!==event.pointerId)return;
+  const distance=drag.x-event.clientX;
+  const target=event.type==='pointerup'&&Math.abs(distance)>32?drag.index+Math.sign(distance):drag.index;
+  drag=null;gallery.classList.remove('dragging');move(target);
+ }
+ gallery.addEventListener('pointerup',finishDrag);
+ gallery.addEventListener('pointercancel',finishDrag);
+ gallery.addEventListener('lostpointercapture',finishDrag);
  $('previous').onclick=()=>move(number-1);$('next').onclick=()=>move(number+1);
  const current=()=>p.variants.find(v=>v.color===color&&v.size===size);
  function choices(){
@@ -83,13 +122,12 @@ function detail(p) {
  }
  $('colors').onclick=event=>{
   const button=event.target.closest('[data-color]');if(!button)return;
-  color=button.dataset.color;
-  if(p.sizes&&!p.variants.some(v=>v.color===color&&v.size===size&&v.stock>0))size='';
-  photos();choices();
+  applyColor(button.dataset.color);
+  move(slides.findIndex(slide=>slide.color===color),false);
  };
  $('sizeOptions').onclick=event=>{
   const button=event.target.closest('[data-size]');if(!button||button.disabled)return;
-  size=button.dataset.size;if(!p.colors)photos();choices();
+  size=button.dataset.size;choices();
   [...$('sizeOptions').children].find(x=>x.dataset.size===size)?.focus();
  };
  $('add').onclick=()=>{
@@ -97,14 +135,13 @@ function detail(p) {
   const line=cart.find(x=>x.ref===p.ref&&x.id===v.id);
   if((line?.quantity||0)>=v.stock)return;
   if(line)line.quantity++;else cart.push({ref:p.ref,id:v.id,quantity:1});
-  remember();choices();notice('Produto adicionado ao carrinho.');
-  dialog.close();
+  remember();showCart('','Produto adicionado ao carrinho.');
  };
- photos();choices();
+ move(0,false);choices();
 }
-function showCart(message=''){
+function showCart(message='',confirmation=''){
  const rows=currentRows();
- modal('Carrinho',rows.length?`<p class="error" role="alert">${e(message)}</p><div id="lines">${rows.map(({p,v,ref,quantity},i)=>{
+ modal('Carrinho',rows.length?`<p class="error" role="alert">${e(message)}</p>${confirmation?'<p role="status">'+e(confirmation)+'</p>':''}<div id="lines">${rows.map(({p,v,ref,quantity},i)=>{
   const available=p&&v&&quantity<=v.stock;
   return '<article class="cartLine">'+image(variantPhoto(p,v),p?.name||ref)+'<div><strong>'+e(p?.name||ref)+'</strong><p class="muted">'+[ref,v?.color,v?.size?'Nº '+v.size:''].filter(Boolean).map(e).join(' · ')+'</p><p>'+(p?money(price(p))+' por unidade':'Produto indisponível')+'</p>'+(!available?'<p class="error">Revise a disponibilidade dessa combinação.</p>':'')+'</div><div class="lineActions"><div class="qty"><button data-i="'+i+'" data-delta="-1" aria-label="Diminuir quantidade">−</button><span>'+quantity+'</span><button data-i="'+i+'" data-delta="1" aria-label="Aumentar quantidade" '+(!v||quantity>=v.stock?'disabled':'')+'>+</button></div><button class="linkButton" data-i="'+i+'" data-delta="0">Remover</button></div></article>';
  }).join('')}</div>${currencyTotal()}<button class="primary" id="continue" ${rows.some(x=>!x.p||!x.v||x.quantity>x.v.stock)?'disabled':''}>Continuar para o cadastro</button>`:'<p>Seu carrinho está vazio.</p>');
@@ -185,7 +222,7 @@ document.addEventListener('click',event=>{
 window.addEventListener('popstate',()=>{if(new URL(location.href).searchParams.has('produto'))openFromUrl();else if(dialog.open)dialog.close();});
 $('search').oninput=render;
 $('subcategory').onchange=event=>{subcategory=event.target.value;render();};
-$('cart').onclick=async()=>{if(pending)return;await refresh().catch(()=>{});showCart();};
+$('cart').onclick=()=>{if(!pending)showCart();};
 async function refresh(){catalog=await api('/api/catalogo');render();}
 remember();
 refresh().then(openFromUrl).catch(error=>$('results').textContent=error.message);

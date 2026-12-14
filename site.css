@@ -5,3 +5,5 @@
 .variantPhotos{list-style:none;margin:.75rem 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:.65rem}.variantPhotos li{display:grid;justify-items:center;min-width:0}.variantPhotos .smallImage{width:100%;max-width:100px;height:auto;aspect-ratio:1;border-radius:3px}.variantPhotoField{margin:.8rem 0}.variantPhotoField .muted{font-size:.875rem}
 
 .bannerPreview{display:block;width:min(470px,100%);aspect-ratio:1.24;object-fit:cover;background:var(--cream);margin:1rem 0}.team #bannerForm{max-width:470px}
+
+.gallery{cursor:grab;overscroll-behavior-x:contain}.gallery img{pointer-events:none;user-select:none}.gallery.dragging{cursor:grabbing;scroll-snap-type:none;user-select:none}.gallerySteps{flex-wrap:wrap}.gallerySteps #position{flex:1;min-width:5rem;text-align:center}
