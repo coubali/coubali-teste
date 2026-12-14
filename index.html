@@ -1,8 +1,26 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>COUBALI | Bolsas, calçados e acessórios</title><link rel="stylesheet" href="/site.css"><link rel="icon" type="image/png" href="/assets/logo.png"></head><body>
 <div class="preview">Prévia online privada · Use somente dados fictícios</div>
-<header class="siteHeader"><div class="shell headerRow"><a href="/" aria-label="COUBALI, início"><img class="logo" src="/assets/logo.png" alt="COUBALI" width="64" height="64"></a><nav aria-label="Categorias" id="nav"><button data-category="Bolsas">Bolsas</button><button data-category="Calçados">Calçados</button><button data-category="Acessórios">Acessórios</button><button data-category="Promoções">Promoções</button></nav><button class="cartButton" id="cart"><span class="cartIcon" aria-hidden="true">🛒</span>Carrinho <span id="count">0</span></button></div></header>
-<main>
-<section class="hero"><div class="heroText"><p class="eyebrow">Bolsas, calçados e acessórios</p><h1>Estilo e leveza para o seu dia a dia</h1><a class="primary" href="#catalogo">Explorar coleção</a></div><img src="/api/vitrine/imagem" alt="Imagem de destaque da COUBALI" class="heroPhoto"></section>
+<header class="siteHeader storefrontHeader"><div class="shell headerRow"><a href="/" aria-label="COUBALI, início"><img class="logo" src="/assets/logo.png" alt="COUBALI" width="64" height="64"></a><nav aria-label="Categorias" id="nav"><button data-category="Bolsas">Bolsas</button><button data-category="Calçados">Calçados</button><button data-category="Acessórios">Acessórios</button><button data-category="Promoções">Promoções</button></nav><button class="cartButton" id="cart"><span class="cartIcon" aria-hidden="true">🛒</span>Carrinho <span id="count">0</span></button></div></header>
+<main class="storefrontMain">
+<section class="hero festiveHero" aria-labelledby="heroTitle">
+  <div class="heroText">
+    <div class="festiveBackdrop" aria-hidden="true"><span>❄</span><span>✦</span><span>❄</span><span>✧</span><span>❄</span><span>✦</span></div>
+    <p class="eyebrow festiveLabel"><span aria-hidden="true">✦</span> Natal e Ano Novo</p>
+    <h1 id="heroTitle"><span>Estilo e leveza</span> <span>para o seu dia a dia</span></h1>
+    <div class="heroActions">
+      <a class="primary" href="#catalogo">Explorar coleção</a>
+      <a class="instagramLink" href="https://www.instagram.com/coubalioficial/" target="_blank" rel="noopener noreferrer" aria-label="COUBALI no Instagram, @Coubalioficial">
+        <span class="instagramIcon" aria-hidden="true"></span>
+        <span>@Coubalioficial</span>
+      </a>
+    </div>
+  </div>
+  <div class="heroMedia"><img src="/api/vitrine/imagem" alt="Imagem de destaque da COUBALI" class="heroPhoto" fetchpriority="high"></div>
+</section>
+<ul class="shell storeBenefits" aria-label="Informações de compra">
+  <li><span class="benefitIcon benefitDelivery" aria-hidden="true"></span><span>Enviamos para todo Brasil</span></li>
+  <li><span class="benefitIcon benefitCard" aria-hidden="true"></span><span>Parcelamento em até 10x sem juros</span></li>
+</ul>
 <section class="shell catalog" id="catalogo"><div class="catalogHead"><h2>Catálogo</h2><label class="search"><span class="sr">Buscar produtos</span><input id="search" type="search" placeholder="Buscar por nome ou referência"></label></div><div id="filters" class="filters" aria-label="Filtrar catálogo"></div><label id="subcategoryWrap" class="field" hidden>Subcategoria<select id="subcategory"></select></label><p id="results" class="muted" role="status"></p><div id="grid" class="grid"></div></section>
-</main><footer><div class="shell"><img class="logo" src="/assets/logo.png" alt="COUBALI" width="54" height="54"><p>Atendimento e finalização pelo WhatsApp</p></div></footer>
+</main><footer class="storefrontFooter"><div class="shell"><img class="logo" src="/assets/logo.png" alt="COUBALI" width="54" height="54"><p>Atendimento e finalização pelo WhatsApp</p></div></footer>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog><div class="toast" id="toast" role="status"></div><script type="module" src="/loja.mjs"></script></body></html>
