@@ -142,3 +142,8 @@ body:not([data-holiday-theme="off"]) .storefrontMain .filters .pill:not([aria-pr
 body:not([data-holiday-theme="off"]) .storefrontMain .badge { color: #704917; background: #f8edda; border-color: #e2ca9f; }
 body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; background: #fffcf7; border-color: #e6d7bf; }
 
+
+.productDescription {display:grid;gap:.85rem;margin:1rem 0;line-height:1.55;overflow-wrap:anywhere}
+.productDescription p,.productDescription dl,.productDescription dd {margin:0}
+.productDescription dt {display:inline;font-weight:650}
+.productDescription dd {display:inline}

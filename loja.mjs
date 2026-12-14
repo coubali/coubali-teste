@@ -41,13 +41,43 @@ function render(){
   return '<article class="card"><a class="media" data-product href="'+url+'" aria-label="Ver '+e(p.name)+'">'+image(p.photo,p.name)+(p.sale?'<span class="badge">Promoção</span>':'')+'</a><p class="muted">'+e(p.category)+' · '+e(p.ref)+'</p><a class="title" data-product href="'+url+'">'+e(p.name)+'</a><p class="price">'+priceHtml(p)+'</p></article>';
  }).join('')||'<p>Nenhum produto encontrado.</p>';
 }
+function descriptionHtml(value) {
+ const labels = 'Altura|Comprimento|Largura|Profundidade|Dimensões|Medidas|Material|Referência|Alças?|Peso';
+ const notices = 'Atenção\\s*:|Sujeit[oa]\\s+[àa]\\s+confirmação\\b';
+ const fieldPattern = new RegExp('^('+labels+')\\s*:\\s*(.+)$','i');
+ const noticePattern = new RegExp('^(?:'+notices+')','i');
+ const sections = value.trim()
+  .replace(new RegExp('[^\\S\\r\\n]+(?=(?:'+labels+')\\s*:|'+notices+')','gi'), '\n')
+  .split(/\r?\n/);
+ const blocks = [];
+ for (const section of sections) {
+  const line = section.trim();
+  if (!line) {
+   blocks.push({kind:'break'});
+   continue;
+  }
+  const field = line.match(fieldPattern);
+  const kind = field ? 'details' : noticePattern.test(line) ? 'notice' : 'prose';
+  const html = field ? '<div><dt>'+e(field[1])+':</dt> <dd>'+e(field[2])+'</dd></div>' : e(line);
+  const previous = blocks.at(-1);
+  if (kind !== 'notice' && previous?.kind === kind) previous.lines.push(html);
+  else blocks.push({kind,lines:[html]});
+ }
+ const content = blocks.map(block => {
+  if (block.kind === 'details') return '<dl>'+block.lines.join('')+'</dl>';
+  if (block.kind === 'notice') return '<p><em>'+block.lines[0]+'</em></p>';
+  if (block.kind === 'prose') return '<p>'+block.lines.join('<br>')+'</p>';
+  return '';
+ }).join('');
+ return content ? '<div class="productDescription">'+content+'</div>' : '';
+}
 function detail(p) {
  const colorList=[...new Set(p.variants.map(v=>v.color))];
  let color=p.colors&&colorList.length===1?colorList[0]:'',size='';
  modal(p.name,`<div class="detail"><div>
   <div id="gallery" class="gallery" tabindex="0" aria-label="Fotos do produto. Use as setas do teclado para navegar."></div><div id="gallerySteps" class="gallerySteps" hidden><button type="button" class="secondary" id="previous">Anterior</button><span id="position" class="muted" aria-live="polite"></span><button type="button" class="secondary" id="next">Próxima</button></div>
   <section id="colors" ${p.colors?'':'hidden'}><h3>Escolha a cor</h3><div class="options">${colorList.map(name=>{const swatch=p.variants.find(v=>v.color===name&&v.swatch)?.swatch;return '<button type="button" class="pill" data-color="'+e(name)+'" aria-pressed="false">'+(swatch?image(swatch,'','optionSwatch'):'')+e(name)+'</button>';}).join('')}</div></section>
- </div><div><p class="muted">Referência ${e(p.ref)}</p><p class="price">${priceHtml(p)}</p><p>${e(p.description)}</p>
+ </div><div><p class="muted">Referência ${e(p.ref)}</p><p class="price">${priceHtml(p)}</p>${descriptionHtml(p.description)}
   <section id="sizes" hidden><h3>Escolha a numeração</h3><div class="options" id="sizeOptions"></div></section>
   <p class="muted" id="stock" aria-live="polite"></p><p class="error" id="productError" role="alert"></p>
   <button type="button" class="primary" id="add" disabled>Adicionar ao carrinho</button>
