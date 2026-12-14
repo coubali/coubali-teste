@@ -6,6 +6,6 @@ export function image(src,alt,cls=''){
 export async function api(path,method='GET',data){
  const response=await fetch(path,method==='GET'?{}:{method,headers:{'Content-Type':'application/json','X-Coubali':'1'},body:JSON.stringify(data)});
  const result=await response.json();
- if(!response.ok) throw Object.assign(new Error(result.message),{status:response.status,errors:result.errors});
+ if(!response.ok) throw Object.assign(new Error(result.message),{status:response.status,errors:result.errors,profileRequired:result.profileRequired});
  return result;
 }

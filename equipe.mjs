@@ -12,9 +12,9 @@ function login(){
  };
 }
 function toolbar(){
- return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button></div>';
+ return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button></div>';
 }
-function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('storefront').onclick=storefront; }
+function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront; }
 async function dashboard(){
  try {products=await api('/api/equipe/produtos');}
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
@@ -218,6 +218,21 @@ function storefront(){
   }catch(error){status.className='error';status.textContent=error.message;}
   finally{button.disabled=!selected;picker.disabled=false;}
  };
+}
+async function clients(){
+ try{
+  const records=await api('/api/equipe/clientes');
+  area.innerHTML=toolbar()+'<h2>Clientes</h2><label class="field">Buscar cliente<input id="customerSearch" type="search" placeholder="Nome, CPF ou telefone"></label><div id="customerList"></div>';
+  bind();
+  const search=$('customerSearch'),list=$('customerList');
+  const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  function render(){
+   const query=normalize(search.value.trim()),digits=query.replace(/\D/g,'');
+   const matches=records.filter(({profile:p})=>normalize(p.name).includes(query)||Boolean(digits&&/^[\d.()+\s-]+$/.test(query)&&[p.cpf,p.phone].some(value=>String(value||'').replace(/\D/g,'').includes(digits))));
+   list.innerHTML=matches.map(({profile:p})=>`<details><summary><strong>${e(p.name)}</strong></summary><dl>${fields.map(([key,label])=>'<dt>'+label+'</dt><dd>'+e(p[key]||'—')+'</dd>').join('')}</dl></details>`).join('')||'<p>Nenhum cadastro encontrado.</p>';
+  }
+  search.oninput=render;render();
+ }catch(error){if(error.status===401)login();else area.textContent=error.message;}
 }
 async function orders(){
  try{

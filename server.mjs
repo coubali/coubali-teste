@@ -37,6 +37,7 @@ const db=new DatabaseSync(join(data,'coubali.sqlite'));
 db.exec(`PRAGMA journal_mode=WAL;
  CREATE TABLE IF NOT EXISTS products(ref TEXT PRIMARY KEY COLLATE NOCASE,payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, signature TEXT NOT NULL, payload TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS customers(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, mode TEXT NOT NULL, browser_key TEXT UNIQUE, expires_at INTEGER, created_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);`);
 if(!db.prepare('SELECT 1 FROM settings WHERE key=?').get('seeded')){
  db.exec('BEGIN');
@@ -45,6 +46,14 @@ if(!db.prepare('SELECT 1 FROM settings WHERE key=?').get('seeded')){
   db.prepare('INSERT INTO settings VALUES (?,?)').run('seeded','1');db.exec('COMMIT');
  }catch(error){db.exec('ROLLBACK');throw error;}
 }
+// Mantém a numeração e tira apenas a solicitação de conferência da lista da equipe.
+const archivedTest=db.prepare(`UPDATE orders
+ SET payload=json_set(payload,'$.archived',json('true'))
+ WHERE id=1
+   AND json_extract(payload,'$.number')='CB-000001'
+   AND json_extract(payload,'$.profile.name')='Teste Automático Coubali'
+   AND COALESCE(json_extract(payload,'$.archived'),0)=0`).run();
+if(archivedTest.changes===1) console.log('COUBALI: solicitação de teste CB-000001 arquivada.');
 const list=()=>db.prepare('SELECT payload FROM products ORDER BY rowid').all().map(row=>JSON.parse(row.payload));
 const demoRefs=new Set(seed.map(product=>product.ref.toUpperCase()));
 const visibleProducts=()=>list().filter(p=>p.active&&(!isPublic||!demoRefs.has(p.ref.toUpperCase())));
@@ -101,10 +110,29 @@ function product(input,previous) {
  });
  return {ref,name,category,subcategory:clean(input.subcategory,60),description:clean(input.description,1800),price,sale,colors,sizes,active:input.active===true,photo:photo(input.photo),variants};
 }
-function order(input){
+const customerTTL=180*24*60*60;
+function customerKey(req){
+ const token=/(?:^|;\s*)coubali_customer=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+ return token?digest(token).toString('hex'):'';
+}
+function rememberedCustomer(req){
+ const key=customerKey(req);
+ return key?db.prepare('SELECT id,payload FROM customers WHERE browser_key=? AND expires_at>? AND mode=?').get(key,Date.now(),storeMode):null;
+}
+function rememberCustomer(id){
+ const token=randomBytes(32).toString('hex');
+ db.prepare('UPDATE customers SET browser_key=?,expires_at=? WHERE id=?').run(digest(token).toString('hex'),Date.now()+customerTTL*1000,id);
+ return token;
+}
+const customerCookie=(token,maxAge)=>'coubali_customer='+token+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age='+maxAge;
+function order(input,req){
  const token=input?.token;
  if(typeof token!=='string'||!/^[a-f0-9-]{32,64}$/i.test(token)) problem(400,'Identificador da solicitação inválido.');
- const profile=cleanProfile(input.profile);
+ const useSaved=input.useSaved===true;
+ const savedCustomer=useSaved?rememberedCustomer(req):null;
+ if(useSaved&&!savedCustomer)problem(409,'O cadastro salvo expirou. Preencha seu cadastro novamente.',{profileRequired:true});
+ const profile=cleanProfile(savedCustomer?JSON.parse(savedCustomer.payload):input.profile);
+ const rememberNew=!useSaved&&input.remember===true;
  const errors=validateProfile(profile);
  if(Object.keys(errors).length) problem(422,'Confira os campos do cadastro.',{errors});
  if(!Array.isArray(input.items)||!input.items.length||input.items.length>80) problem(400,'Adicione produtos ao carrinho.');
@@ -115,7 +143,9 @@ function order(input){
   const existing=db.prepare('SELECT signature,payload FROM orders WHERE token=?').get(token);
   if(existing){
    if(existing.signature!==signature) problem(409,'Este código já foi utilizado em outra solicitação.');
-   db.exec('COMMIT');return publicOrder(JSON.parse(existing.payload));
+   const previous=JSON.parse(existing.payload);
+   const session=rememberNew&&previous.remembered&&previous.customerId&&previous.mode===storeMode&&!rememberedCustomer(req)?rememberCustomer(previous.customerId):null;
+   db.exec('COMMIT');return {value:publicOrder(previous),cookie:session};
   }
   const seen=new Set(),catalog=visibleProducts();
   const items=request.map(({ref,id,quantity})=>{
@@ -123,16 +153,18 @@ function order(input){
    const key=JSON.stringify([ref,id]);
    if(seen.has(key)||!Number.isSafeInteger(quantity)||quantity<1||!v||quantity>v.stock) problem(409,'Uma combinação do carrinho não está disponível na quantidade escolhida. Revise seu carrinho.');
    seen.add(key);
-   return {ref,name:p.name,color:v.color,size:v.size,quantity,price:p.sale||p.price,photo:variantPhoto(p,v)};
+   return {ref,name:p.name,color:v.color,size:v.size,quantity,price:p.sale||p.price,photo:variantPhoto(p,v),variantId:v.id};
   });
   const subtotal=items.reduce((sum,item)=>sum+item.price*item.quantity,0);
   const result=db.prepare('INSERT INTO orders (token,signature,payload) VALUES (?,?,?)').run(token,signature,'{}');
-  const saved={number:'CB-'+String(result.lastInsertRowid).padStart(6,'0'),profile,cep:profile.cep,items,subtotal,created:new Date().toISOString(),status:'Aguardando confirmação',mode:storeMode};
+  const customerId=savedCustomer?.id || Number(db.prepare('INSERT INTO customers(payload,mode,created_at) VALUES (?,?,?)').run(JSON.stringify(profile),storeMode,new Date().toISOString()).lastInsertRowid);
+  const session=rememberNew?rememberCustomer(customerId):null;
+  const saved={customerId,remembered:rememberNew,number:'CB-'+String(result.lastInsertRowid).padStart(6,'0'),profile,cep:profile.cep,items,subtotal,created:new Date().toISOString(),status:'Aguardando confirmação',mode:storeMode};
   db.prepare('UPDATE orders SET payload=? WHERE id=?').run(JSON.stringify(saved),result.lastInsertRowid);
-  db.exec('COMMIT');return publicOrder(saved);
+  db.exec('COMMIT');return {value:publicOrder(saved),cookie:session};
  }catch(error){db.exec('ROLLBACK');throw error;}
 }
-function publicOrder(saved){const summary=whatsAppSummary(saved);return {number:saved.number,status:saved.status,summary,...(isPublic&&saved.mode==='public'?{whatsAppUrl:whatsAppUrl(summary)}:{})};}
+function publicOrder(saved){const summary=whatsAppSummary(saved,isPublic?origin:null);return {number:saved.number,status:saved.status,summary,...(isPublic&&saved.mode==='public'?{whatsAppUrl:whatsAppUrl(summary)}:{})};}
 const files={'/':'index.html','/equipe':'equipe.html','/site.css':'site.css','/loja.mjs':'loja.mjs','/equipe.mjs':'equipe.mjs','/shared.mjs':'shared.mjs','/ui.mjs':'ui.mjs',
  '/assets/logo.png':'assets/logo.png','/assets/wallet.jpg':'assets/wallet.jpg'};
 for(let i=0;i<6;i++) files['/assets/demo-'+i+'.jpg']='assets/demo-'+i+'.jpg';
@@ -148,7 +180,8 @@ const types={html:'text/html',css:'text/css',mjs:'text/javascript',jpg:'image/jp
 let attempts=[];
 const app=createServer(async(req,res)=>{
  try {
-  const path=new URL(req.url,origin).pathname;
+  const requestUrl=new URL(req.url,origin);
+  const path=requestUrl.pathname;
   if(req.method==='GET'&&path==='/saude') return send(res,200,{ok:true});
   if(req.headers.host!==domain) return send(res,403,{message:'Endereço da prévia inválido.'});
   const expected=isPublic?'':'Basic '+Buffer.from('coubali:'+reviewPassword).toString('base64');
@@ -164,7 +197,28 @@ const app=createServer(async(req,res)=>{
    return res.writeHead(200,{...headers,'Content-Type':type}).end(bytes);
   }
   if(req.method==='GET'&&path==='/api/catalogo') return send(res,200,visibleProducts());
-  if(req.method==='POST'&&path==='/api/pedidos') return send(res,201,order(await body(req)));
+  if(req.method==='GET'&&path==='/api/cliente'){
+   const saved=rememberedCustomer(req);
+   return send(res,200,saved?{name:JSON.parse(saved.payload).name}:null);
+  }
+  if(req.method==='POST'&&path==='/api/cliente/sair'){
+   const key=customerKey(req);
+   if(key)db.prepare('UPDATE customers SET browser_key=NULL,expires_at=NULL WHERE browser_key=?').run(key);
+   return send(res,200,{ok:true},{'Set-Cookie':customerCookie('',0)});
+  }
+  if(req.method==='POST'&&path==='/api/pedidos'){
+   const result=order(await body(req),req);
+   return send(res,201,result.value,result.cookie?{'Set-Cookie':customerCookie(result.cookie,customerTTL)}:{});
+  }
+  if(req.method==='GET'&&path==='/foto-produto'){
+   const p=visibleProducts().find(item=>item.ref===requestUrl.searchParams.get('ref'));
+   const variant=p?.variants.find(item=>item.id===requestUrl.searchParams.get('variante'));
+   const photo=variantPhoto(p,variant);
+   if(!photo)problem(404,'Foto não encontrada.');
+   const upload=/^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(photo);
+   if(upload)return res.writeHead(200,{...headers,'Content-Type':upload[1]}).end(Buffer.from(upload[2],'base64'));
+   return res.writeHead(200,{...headers,'Content-Type':'image/jpeg'}).end(await readSiteFile(photo.slice(1)));
+  }
   if(req.method==='POST'&&path==='/api/login'){
    attempts=attempts.filter(t=>Date.now()-t<60000);
    if(attempts.length>=8) problem(429,'Aguarde um minuto para tentar novamente.');
@@ -186,8 +240,9 @@ const app=createServer(async(req,res)=>{
     db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run('hero_photo',value);
     return send(res,200,{ok:true});
    }
+   if(req.method==='GET'&&path==='/api/equipe/clientes') return send(res,200,db.prepare('SELECT id, payload, created_at FROM customers WHERE mode=? ORDER BY id DESC').all(storeMode).map(row=>({id:row.id,profile:JSON.parse(row.payload),created:row.created_at})));
    if(req.method==='GET'&&path==='/api/equipe/produtos') return send(res,200,list());
-   if(req.method==='GET'&&path==='/api/equipe/pedidos') return send(res,200,db.prepare('SELECT payload FROM orders ORDER BY id DESC').all().map(row=>JSON.parse(row.payload)));
+   if(req.method==='GET'&&path==='/api/equipe/pedidos') return send(res,200,db.prepare('SELECT payload FROM orders WHERE COALESCE(json_extract(payload,\'$.archived\'),0)=0 ORDER BY id DESC').all().map(row=>JSON.parse(row.payload)));
    if(req.method==='POST'&&path==='/api/equipe/sair'){
     sessions.delete(id);return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});
    }

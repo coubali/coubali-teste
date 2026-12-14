@@ -164,40 +164,64 @@ function showErrors(errors){
  }
  first?.focus();
 }
-function checkout(){
- modal('Cadastro para o pedido',`<section class="checkout"><button class="linkButton" type="button" id="back">Voltar ao carrinho</button><p class="muted">${isPublic?'Os dados deste cadastro ficam no painel da equipe para atender sua solicitação. O resumo enviado ao WhatsApp inclui os itens, o subtotal e o CEP.':'Prévia privada. Preencha somente com dados fictícios.'}</p>
- <form id="profile" novalidate><div class="formGrid">${fields.map(([key,label,type,auto,mode])=>'<label class="field" for="field-'+key+'">'+label+'<input id="field-'+key+'" name="'+key+'" type="'+type+'" autocomplete="'+auto+'"'+(mode?' inputmode="'+mode+'"':'')+(key!=='email'?' required':'')+' maxlength="160" aria-describedby="error-'+key+'" value="'+e(draft[key])+'"><span class="fieldError" id="error-'+key+'"></span></label>').join('')}</div>
- ${currencyTotal()}<p>${paymentNote}</p><p class="muted">${isPublic?'A equipe confirma estoque, frete e pagamento pelo WhatsApp.':'O teste registra a solicitação e mostra o resumo que seria enviado pelo WhatsApp.'}</p><button type="submit" id="finish" class="primary" disabled>${isPublic?'Finalizar pelo WhatsApp':'Simular finalização pelo WhatsApp'}</button><p class="error" role="alert" id="failed"></p></form></section>`);
- const form=$('profile'), submit=$('finish');
- function sync(){draft=Object.fromEntries(new FormData(form));submit.disabled=Boolean(pending);}
- sync();
- form.oninput=event=>{
-  sync();const name=event.target.name;
-  const error=validateProfile(draft)[name];
-  if(event.target.hasAttribute('aria-invalid')&&!error){event.target.removeAttribute('aria-invalid');$('error-'+name).textContent='';}
+async function checkout(){
+ modal('Cadastro para o pedido','<p id="loadingCustomer" role="status">Verificando se há um cadastro salvo…</p>');
+ const loading=$('loadingCustomer');
+ const saved=await api('/api/cliente').catch(()=>null);
+ if(loading.isConnected&&dialog.open)renderCheckout(saved);
+}
+function renderCheckout(saved,notice=''){
+ const fieldsMarkup=saved?`<div class="savedCustomer"><p><strong>${e(saved.name)}</strong></p><p class="muted">Vamos usar o cadastro salvo neste navegador.</p><button type="button" class="linkButton" id="switchCustomer">Usar outro cadastro</button></div>`
+ :`<div class="formGrid">${fields.map(([key,label,type,auto,mode])=>'<label class="field" for="field-'+key+'">'+label+'<input id="field-'+key+'" name="'+key+'" type="'+type+'" autocomplete="'+auto+'"'+(mode?' inputmode="'+mode+'"':'')+(key!=='email'?' required':'')+' maxlength="160" aria-describedby="error-'+key+'" value="'+e(draft[key])+'"><span class="fieldError" id="error-'+key+'"></span></label>').join('')}</div>
+ <label class="rememberCustomer"><input type="checkbox" name="remember" checked> Lembrar meu cadastro neste navegador</label>
+ <p class="muted">Desmarque esta opção em um dispositivo compartilhado.</p>`;
+ modal('Cadastro para o pedido',`<section class="checkout"><button class="linkButton" type="button" id="back">Voltar ao carrinho</button><p class="muted">${isPublic?'O painel da equipe guarda seu cadastro para atender os pedidos. O resumo para o WhatsApp inclui seu nome, os itens, o subtotal e o CEP.':'Prévia privada. Preencha somente com dados fictícios.'}</p>
+ <form id="profile" novalidate>${fieldsMarkup}
+ ${currencyTotal()}<p>${paymentNote}</p><p class="muted">${isPublic?'A equipe confirma estoque, frete e pagamento pelo WhatsApp.':'O teste registra a solicitação e mostra o resumo que seria enviado pelo WhatsApp.'}</p><button type="submit" id="finish" class="primary">${isPublic?'Finalizar pelo WhatsApp':'Simular finalização pelo WhatsApp'}</button><p class="error" role="alert" id="failed">${e(notice)}</p></form></section>`);
+ const form=$('profile'),submit=$('finish'),other=$('switchCustomer');
+ const sync=()=>{if(!saved)draft=Object.fromEntries(fields.map(([key])=>[key,$('field-'+key).value]));};
+ if(!saved)form.oninput=event=>{
+  sync();
+  const input=event.target,error=validateProfile(draft)[input.name];
+  if(input.hasAttribute('aria-invalid')&&!error){input.removeAttribute('aria-invalid');$('error-'+input.name).textContent='';}
  };
  $('back').onclick=()=>{sync();showCart();};
+ if(other)other.onclick=async()=>{
+  other.disabled=true;submit.disabled=true;
+  try{
+   await api('/api/cliente/sair','POST',{});
+   draft={};requestToken=null;
+   if(form.isConnected&&dialog.open)renderCheckout(null);
+  }catch(error){if(form.isConnected)$('failed').textContent=error.message;}
+  finally{if(form.isConnected){other.disabled=false;submit.disabled=false;}}
+ };
  form.onsubmit=async event=>{
-  event.preventDefault();if(pending)return;sync();
-  const errors=validateProfile(draft);
-  if(Object.keys(errors).length){showErrors(errors);return;}
-  showErrors({});
+  event.preventDefault();if(pending||submit.disabled)return;sync();
+  if(!saved){
+   const errors=validateProfile(draft);
+   if(Object.keys(errors).length){showErrors(errors);return;}
+   showErrors({});
+  }
   const items=cart.map(({ref,id,quantity})=>({ref,id,quantity}));
-  const signature=JSON.stringify({items,profile:draft});
+  const customer=saved?{useSaved:true}:{profile:draft,remember:form.elements.remember.checked};
+  const signature=JSON.stringify({items,...customer,savedName:saved?.name});
   if(requestToken?.signature!==signature)requestToken={token:crypto.randomUUID(),signature};
   const token=requestToken.token;
-  pending=true;submit.disabled=true;$('close').disabled=true;$('back').disabled=true;$('failed').textContent='';
-  try {
-   const result=await api('/api/pedidos','POST',{token,items,profile:draft});
+  pending=true;submit.disabled=true;$('close').disabled=true;$('back').disabled=true;
+  if(other)other.disabled=true;
+  $('failed').textContent='';
+  try{
+   const result=await api('/api/pedidos','POST',{token,items,...customer});
    cart=[];draft={};requestToken=null;remember();
    modal('Solicitação '+result.number,`<section class="finish"><p><strong>${e(result.status)}</strong></p>${result.whatsAppUrl?'<p>O WhatsApp será aberto com o resumo. Toque em Enviar para continuar.</p><a class="primary" href="'+e(result.whatsAppUrl)+'">Abrir WhatsApp da COUBALI</a>':'<p>Resumo de teste. Nenhuma mensagem será enviada.</p>'}<pre>${e(result.summary)}</pre><p>A equipe pode consultar a ficha e as fotos pelo número da solicitação.</p></section>`);
    if(result.whatsAppUrl)location.assign(result.whatsAppUrl);
   }catch(error){
    if(!form.isConnected)return;
-   if(error.errors)showErrors(error.errors);
+   if(error.profileRequired){draft={};requestToken=null;renderCheckout(null,error.message);return;}
+   if(error.errors&&!saved)showErrors(error.errors);
    $('failed').textContent=error.message;
    if(error.status===409)await refresh().catch(()=>{});
-  }finally{pending=false;if(form.isConnected){submit.disabled=false;$('close').disabled=false;$('back').disabled=false;}}
+  }finally{pending=false;if(form.isConnected){submit.disabled=false;$('close').disabled=false;$('back').disabled=false;if(other)other.disabled=false;}}
  };
 }
 function openFromUrl(){
