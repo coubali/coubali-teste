@@ -93,7 +93,7 @@ function editor(p){
  <label class="field">Descrição<textarea name="description" maxlength="1800" rows="7" aria-describedby="descriptionHelp">${e(initial.description)}</textarea><small id="descriptionHelp" class="muted">Separe os parágrafos com uma linha em branco. Escreva cada medida, material ou aviso em sua própria linha.</small></label>
  <label class="field">Foto principal<input name="mainPhoto" type="file" accept="${accept}"></label>${initial.photo?image(initial.photo,'Foto principal atual','smallImage')+' <label><input type="checkbox" name="clearMain"> Remover foto principal atual</label>':''}
  <div class="toolbar"><label><input name="active" type="checkbox" ${initial.active?'checked':''}> Visível na vitrine</label><label><input id="hasColor" name="colors" type="checkbox" ${initial.colors?'checked':''}> Tem cores</label><label><input id="hasSize" name="sizes" type="checkbox" ${initial.sizes?'checked':''}> Tem numeração/tamanho</label></div>
- <h3>Combinações e estoque</h3><div id="variants"></div><div class="toolbar"><button class="secondary" type="button" id="newVariant">+ Adicionar combinação</button><button class="primary" id="saveProduct">Salvar produto</button></div>
+ <h3>Combinações e estoque</h3><p class="muted">O preço da cor vale para todos os tamanhos dela. Em branco, usa o preço ou a promoção do produto. Desmarque uma combinação para ocultá-la da vitrine sem perder seu estoque.</p><div id="variants"></div><div class="toolbar"><button class="secondary" type="button" id="newVariant">+ Adicionar combinação</button><button class="primary" id="saveProduct">Salvar produto</button></div>
  <p class="error" role="alert" id="staffError"></p></form>`;
  bind();
  const variants=$('variants');
@@ -104,6 +104,7 @@ function editor(p){
     const control=row.querySelector('[name='+key+']');control.required=visible;control.closest('label').hidden=!visible;
    }
    row.querySelector('[name=swatch]').closest('label').hidden=!colors;
+   row.querySelector('[name=variantPrice]').closest('label').hidden=!colors;
   }
   $('newVariant').hidden=!colors&&!sizes;
  }
@@ -112,7 +113,8 @@ function editor(p){
   row.className='variant';
   row.variant=v;
   row.photos=[...(v.photos||[])];
-  row.innerHTML=`<legend>Variação</legend><div class="formGrid">${input('color','Cor',v.color)}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}</div>
+  row.innerHTML=`<legend>Variação</legend><div class="formGrid">${input('color','Cor',v.color)}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}${input('variantPrice','Preço da cor em reais (opcional)',v.price!=null?v.price/100:'','number','min="0.01" max="999999.99" step="0.01"')}</div>
+  <label><input type="checkbox" name="variantActive" ${v.active!==false?'checked':''}> Combinação ativa na vitrine</label>
   <div class="variantPhotoField">
    <label class="field">Adicionar fotos de detalhes<input name="photos" type="file" accept="${accept}" multiple></label>
    <p class="muted">Escolha uma ou mais fotos por vez.  <span class="variantPhotoCount" aria-live="polite"></span></p>
@@ -121,6 +123,16 @@ function editor(p){
   </div>
   <label class="field">Foto redonda da cor<input name="swatch" type="file" accept="${accept}"></label>${v.swatch?image(v.swatch,'Amostra atual','smallImage'):''}
   <button class="linkButton" type="button">Remover combinação</button>`;
+  const colorInput=row.querySelector('[name=color]');
+  const priceInput=row.querySelector('[name=variantPrice]');
+  const sameColorRows=()=>[...variants.children].filter(other=>other!==row&&colorInput.value.trim()&&other.querySelector('[name=color]').value.trim().toLocaleLowerCase('pt-BR')===colorInput.value.trim().toLocaleLowerCase('pt-BR'));
+  colorInput.addEventListener('change',()=>{
+   const match=sameColorRows()[0];
+   if(match)priceInput.value=match.querySelector('[name=variantPrice]').value;
+  });
+  priceInput.addEventListener('input',()=>{
+   for(const other of sameColorRows())other.querySelector('[name=variantPrice]').value=priceInput.value;
+  });
   const gallery=row.querySelector('.variantPhotos');
   const picker=row.querySelector('[name=photos]');
   const status=row.querySelector('.variantPhotoStatus');
@@ -174,7 +186,8 @@ function editor(p){
    for(const row of variants.children){
     const old=row.variant;
     const photos=[...row.photos];
-    value.variants.push({id:old.id,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
+    const priceField=lookup(row,'variantPrice');
+    value.variants.push({id:old.id,active:lookup(row,'variantActive').checked,price:priceField.value?Math.round(priceField.valueAsNumber*100):null,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
    }
    await api('/api/equipe/produtos','PUT',value);
    await dashboard();

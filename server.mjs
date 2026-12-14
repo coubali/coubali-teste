@@ -4,7 +4,7 @@ import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {readFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {cleanProfile,validateProfile,variantPhoto} from './shared.mjs';
+import {cleanProfile,validateProfile,variantPhoto,variantPrice} from './shared.mjs';
 import {seed} from './seed.mjs';
 import {whatsAppSummary,whatsAppUrl} from './connector.mjs';
 const root=fileURLToPath(new URL('.',import.meta.url));
@@ -57,7 +57,8 @@ if(archivedTest.changes===1) console.log('COUBALI: solicitação de teste CB-000
 const holidayThemeEnabled=()=>db.prepare('SELECT value FROM settings WHERE key=?').get('holiday_theme')?.value!=='off';
 const list=()=>db.prepare('SELECT payload FROM products ORDER BY rowid').all().map(row=>JSON.parse(row.payload));
 const demoRefs=new Set(seed.map(product=>product.ref.toUpperCase()));
-const visibleProducts=()=>list().filter(p=>p.active&&(!isPublic||!demoRefs.has(p.ref.toUpperCase())));
+const visibleProducts=()=>list().filter(p=>p.active&&(!isPublic||!demoRefs.has(p.ref.toUpperCase())))
+ .map(p=>({...p,variants:p.variants.filter(v=>v.active!==false)}));
 const sessions=new Map();
 const digest=value=>createHash('sha256').update(value).digest();
 const authenticated=req=>{
@@ -98,6 +99,7 @@ function product(input,previous) {
  const colors=input.colors===true,sizes=input.sizes===true;
  if(!Array.isArray(input.variants)||input.variants.length<1||input.variants.length>150) problem(400,'Cadastre entre 1 e 150 combinações.');
  const ids=new Set(), combinations=new Set();
+ const pricesByColor=new Map();
  const variants=input.variants.map(v=>{
   const color=colors?clean(v?.color,60):'',size=sizes?clean(v?.size,35):'';
   const combination=JSON.stringify([color.toLocaleLowerCase('pt-BR'),size.toLocaleLowerCase('pt-BR')]);
@@ -107,7 +109,12 @@ function product(input,previous) {
   if(!id||ids.has(id)) id=randomBytes(10).toString('hex');
   ids.add(id);
   if(!Array.isArray(v.photos)||v.photos.length>10) problem(400,'Use até 10 fotos por combinação.');
-  return {id,color,size,stock:v.stock,photos:v.photos.map(photo).filter(Boolean),swatch:photo(v.swatch)};
+  const customPrice=colors?(v.price??null):null;
+  if(customPrice!==null&&(!Number.isSafeInteger(customPrice)||customPrice<1||customPrice>99999999)) problem(400,'Informe um preço válido para a cor.');
+  const colorKey=color.toLocaleLowerCase('pt-BR');
+  if(pricesByColor.has(colorKey)&&pricesByColor.get(colorKey)!==customPrice) problem(400,'Use o mesmo preço para todas as numerações da mesma cor.');
+  pricesByColor.set(colorKey,customPrice);
+  return {id,color,size,stock:v.stock,active:v.active!==false,price:customPrice,photos:v.photos.map(photo).filter(Boolean),swatch:photo(v.swatch)};
  });
  return {ref,name,category,subcategory:clean(input.subcategory,60),description:clean(input.description,1800),price,sale,colors,sizes,active:input.active===true,photo:photo(input.photo),variants};
 }
@@ -154,7 +161,7 @@ function order(input,req){
    const key=JSON.stringify([ref,id]);
    if(seen.has(key)||!Number.isSafeInteger(quantity)||quantity<1||!v||quantity>v.stock) problem(409,'Uma combinação do carrinho não está disponível na quantidade escolhida. Revise seu carrinho.');
    seen.add(key);
-   return {ref,name:p.name,color:v.color,size:v.size,quantity,price:p.sale||p.price,photo:variantPhoto(p,v),variantId:v.id};
+   return {ref,name:p.name,color:v.color,size:v.size,quantity,price:variantPrice(p,v),photo:variantPhoto(p,v),variantId:v.id};
   });
   const subtotal=items.reduce((sum,item)=>sum+item.price*item.quantity,0);
   const result=db.prepare('INSERT INTO orders (token,signature,payload) VALUES (?,?,?)').run(token,signature,'{}');

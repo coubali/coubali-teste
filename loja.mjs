@@ -1,5 +1,5 @@
 import {$,escape as e,image,api} from './ui.mjs';
-import {money,fields,validateProfile,paymentNote,variantPhoto} from './shared.mjs';
+import {money,fields,validateProfile,paymentNote,variantPhoto,variantPrice,variantOnSale} from './shared.mjs';
 const dialog=$('dialog');
 const isPublic=document.body.dataset.storeMode==='public';
 let catalog=[], focusCategory='Todos', subcategory='', cart=[];
@@ -7,10 +7,15 @@ let draft={}, pending, requestToken, toastTimer;
 const cartKey='coubali.v1.cart';
 try {const saved=JSON.parse(localStorage.getItem(cartKey));if(Array.isArray(saved))cart=saved.filter(x=>typeof x?.ref==='string'&&typeof x.id==='string'&&Number.isSafeInteger(x.quantity)&&x.quantity>0);}catch{}
 const find=(ref,id)=>{const p=catalog.find(x=>x.ref===ref);return {p,v:p?.variants.find(x=>x.id===id)};};
-const price=p=>p.sale||p.price;
-const priceHtml=p=>(p.sale?'<del>'+money(p.price)+'</del> ':'')+money(price(p));
+const hasSale=p=>p.variants.some(v=>variantOnSale(p,v));
+function priceHtml(p,variants=p.variants){
+ if(!variants.length)return 'Indisponível';
+ const prices=variants.map(v=>variantPrice(p,v));
+ if(new Set(prices).size>1)return 'A partir de '+money(Math.min(...prices));
+ return (variants.every(v=>variantOnSale(p,v))?'<del>'+money(p.price)+'</del> ':'')+money(prices[0]);
+}
 const currentRows=()=>cart.map(item=>({...item,...find(item.ref,item.id)}));
-const total=()=>currentRows().reduce((sum,item)=>sum+(item.p&&item.v?price(item.p)*item.quantity:0),0);
+const total=()=>currentRows().reduce((sum,item)=>sum+(item.p&&item.v?variantPrice(item.p,item.v)*item.quantity:0),0);
 const currencyTotal=()=>'<div class="subtotal"><span>Subtotal</span><strong>'+money(total())+'</strong></div>';
 const normalized=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 function remember(){
@@ -33,12 +38,12 @@ function render(){
  $('subcategoryWrap').hidden=!sub.length;
  $('subcategory').innerHTML='<option value="">Todas</option>'+sub.map(name=>'<option value="'+e(name)+'"'+(name===subcategory?' selected':'')+'>'+e(name)+'</option>').join('');
  const query=normalized($('search').value.trim());
- const items=catalog.filter(p=>(focusCategory==='Todos'||(focusCategory==='Promoções'?p.sale>0:p.category===focusCategory))
+ const items=catalog.filter(p=>(focusCategory==='Todos'||(focusCategory==='Promoções'?hasSale(p):p.category===focusCategory))
   &&(!subcategory||p.subcategory===subcategory)&&normalized([p.name,p.ref,p.category,p.subcategory].join(' ')).includes(query));
  $('results').textContent=items.length===1?'1 produto':items.length+' produtos';
  $('grid').innerHTML=items.map(p=>{
   const url='/?produto='+encodeURIComponent(p.ref);
-  return '<article class="card"><a class="media" data-product href="'+url+'" aria-label="Ver '+e(p.name)+'">'+image(p.photo,p.name)+(p.sale?'<span class="badge">Promoção</span>':'')+'</a><p class="muted">'+e(p.category)+' · '+e(p.ref)+'</p><a class="title" data-product href="'+url+'">'+e(p.name)+'</a><p class="price">'+priceHtml(p)+'</p></article>';
+  return '<article class="card"><a class="media" data-product href="'+url+'" aria-label="Ver '+e(p.name)+'">'+image(p.photo,p.name)+(hasSale(p)?'<span class="badge">Promoção</span>':'')+'</a><p class="muted">'+e(p.category)+' · '+e(p.ref)+'</p><a class="title" data-product href="'+url+'">'+e(p.name)+'</a><p class="price">'+priceHtml(p)+'</p></article>';
  }).join('')||'<p>Nenhum produto encontrado.</p>';
 }
 function descriptionHtml(value) {
@@ -77,7 +82,7 @@ function detail(p) {
  modal(p.name,`<div class="detail"><div>
   <div id="gallery" class="gallery" tabindex="0" aria-label="Fotos do produto. Use as setas do teclado para navegar."></div><div id="gallerySteps" class="gallerySteps" hidden><button type="button" class="secondary" id="previous">Anterior</button><span id="position" class="muted" aria-live="polite"></span><button type="button" class="secondary" id="next">Próxima</button></div>
   <section id="colors" ${p.colors?'':'hidden'}><h3>Escolha a cor</h3><div class="options">${colorList.map(name=>{const swatch=p.variants.find(v=>v.color===name&&v.swatch)?.swatch;return '<button type="button" class="pill" data-color="'+e(name)+'" aria-pressed="false">'+(swatch?image(swatch,'','optionSwatch'):'')+e(name)+'</button>';}).join('')}</div></section>
- </div><div><p class="muted">Referência ${e(p.ref)}</p><p class="price">${priceHtml(p)}</p>${descriptionHtml(p.description)}
+ </div><div><p class="muted">Referência ${e(p.ref)}</p><p class="price" id="detailPrice" aria-live="polite">${priceHtml(p)}</p>${descriptionHtml(p.description)}
   <section id="sizes" hidden><h3>Escolha a numeração</h3><div class="options" id="sizeOptions"></div></section>
   <p class="muted" id="stock" aria-live="polite"></p><p class="error" id="productError" role="alert"></p>
   <button type="button" class="primary" id="add" disabled>Adicionar ao carrinho</button>
@@ -147,8 +152,9 @@ function detail(p) {
   $('sizeOptions').innerHTML=p.sizes?eligible.map(v=>'<button type="button" class="pill" data-size="'+e(v.size)+'" aria-pressed="'+(size===v.size)+'"'+(v.stock?'':' disabled')+'>'+e(v.size)+(v.stock?'':'<span class="soldText">Esgotado</span>')+'</button>').join(''):'';
   for(const button of $('colors').querySelectorAll('[data-color]'))button.setAttribute('aria-pressed',String(button.dataset.color===color));
   const selected=current(), inCart=selected?cart.find(x=>x.ref===p.ref&&x.id===selected.id)?.quantity||0:0;
+  $('detailPrice').innerHTML=priceHtml(p,selected?[selected]:p.colors&&color?eligible:p.variants);
   $('add').disabled=!selected||inCart>=selected.stock;
-  $('stock').textContent=selected?(selected.stock===0?'Combinação esgotada':inCart>=selected.stock?'Limite disponível já no carrinho':selected.stock+' em estoque'):p.colors&&!color?'Selecione uma cor.':p.sizes?'Selecione a numeração.':'';
+  $('stock').textContent=selected?(selected.stock===0?'Combinação esgotada':inCart>=selected.stock?'Limite disponível já no carrinho':selected.stock+' em estoque'):!p.variants.length?'Produto indisponível':p.colors&&!color?'Selecione uma cor.':p.sizes?'Selecione a numeração.':'';
  }
  $('colors').onclick=event=>{
   const button=event.target.closest('[data-color]');if(!button)return;
@@ -173,7 +179,7 @@ function showCart(message='',confirmation=''){
  const rows=currentRows();
  modal('Carrinho',rows.length?`<p class="error" role="alert">${e(message)}</p>${confirmation?'<p role="status">'+e(confirmation)+'</p>':''}<div id="lines">${rows.map(({p,v,ref,quantity},i)=>{
   const available=p&&v&&quantity<=v.stock;
-  return '<article class="cartLine">'+image(variantPhoto(p,v),p?.name||ref)+'<div><strong>'+e(p?.name||ref)+'</strong><p class="muted">'+[ref,v?.color,v?.size?'Nº '+v.size:''].filter(Boolean).map(e).join(' · ')+'</p><p>'+(p?money(price(p))+' por unidade':'Produto indisponível')+'</p>'+(!available?'<p class="error">Revise a disponibilidade dessa combinação.</p>':'')+'</div><div class="lineActions"><div class="qty"><button data-i="'+i+'" data-delta="-1" aria-label="Diminuir quantidade">−</button><span>'+quantity+'</span><button data-i="'+i+'" data-delta="1" aria-label="Aumentar quantidade" '+(!v||quantity>=v.stock?'disabled':'')+'>+</button></div><button class="linkButton" data-i="'+i+'" data-delta="0">Remover</button></div></article>';
+  return '<article class="cartLine">'+image(variantPhoto(p,v),p?.name||ref)+'<div><strong>'+e(p?.name||ref)+'</strong><p class="muted">'+[ref,v?.color,v?.size?'Nº '+v.size:''].filter(Boolean).map(e).join(' · ')+'</p><p>'+(p&&v?money(variantPrice(p,v))+' por unidade':'Combinação indisponível')+'</p>'+(!available?'<p class="error">Revise a disponibilidade dessa combinação.</p>':'')+'</div><div class="lineActions"><div class="qty"><button data-i="'+i+'" data-delta="-1" aria-label="Diminuir quantidade">−</button><span>'+quantity+'</span><button data-i="'+i+'" data-delta="1" aria-label="Aumentar quantidade" '+(!v||quantity>=v.stock?'disabled':'')+'>+</button></div><button class="linkButton" data-i="'+i+'" data-delta="0">Remover</button></div></article>';
  }).join('')}</div>${currencyTotal()}<button class="primary" id="continue" ${rows.some(x=>!x.p||!x.v||x.quantity>x.v.stock)?'disabled':''}>Continuar para o cadastro</button>`:'<p>Seu carrinho está vazio.</p>');
  if(!rows.length)return;
  $('lines').onclick=event=>{

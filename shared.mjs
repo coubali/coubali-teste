@@ -31,6 +31,9 @@ export function validateProfile(input) {
 }
 export const money = cents=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 
+export const variantPrice = (product,variant) => variant?.price ?? (product.sale || product.price);
+export const variantOnSale = (product,variant) => variant?.price == null && product.sale > 0;
+
 export function variantPhoto(p,v) {
  if(!p||!v) return '';
  return v.photos[0] || (p.colors ? p.variants.find(other=>other.color===v.color&&other.photos.length)?.photos[0]||'' : p.photo);
