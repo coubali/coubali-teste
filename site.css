@@ -126,3 +126,19 @@ h3 { font-weight: 600; letter-spacing: -.012em; }
 [data-holiday-theme="off"] .heroActions .primary { background: #203247; border-color: #203247; }
 [data-holiday-theme="off"] .heroActions .primary:hover { background: #142337; border-color: #142337; }
 
+
+/* Paleta de fim de ano no cabeçalho, no catálogo e nos quadros de informação. */
+.festiveHero .festiveLabel { font-size: .75rem; letter-spacing: .07em; text-transform: none; }
+body:not([data-holiday-theme="off"]) .storefrontHeader nav button,
+body:not([data-holiday-theme="off"]) .storefrontHeader .cartButton,
+body:not([data-holiday-theme="off"]) .storefrontMain .catalogHead h2,
+body:not([data-holiday-theme="off"]) .storefrontMain .card .title { color: #762a3a; }
+body:not([data-holiday-theme="off"]) .storefrontHeader .cartButton { border-color: #e1cec5; }
+body:not([data-holiday-theme="off"]) .storefrontMain .catalog .muted { color: #725531; }
+body:not([data-holiday-theme="off"]) .storefrontMain .catalog .price { color: #622636; }
+body:not([data-holiday-theme="off"]) .storefrontMain .filters .pill { color: #702a39; border-color: #e3d6ca; }
+body:not([data-holiday-theme="off"]) .storefrontMain .filters .pill[aria-pressed="true"] { color: #fff; border-color: #762a3a; background: #762a3a; }
+body:not([data-holiday-theme="off"]) .storefrontMain .filters .pill:not([aria-pressed="true"]):hover { background: #f9f2e8; border-color: #d5b988; }
+body:not([data-holiday-theme="off"]) .storefrontMain .badge { color: #704917; background: #f8edda; border-color: #e2ca9f; }
+body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; background: #fffcf7; border-color: #e6d7bf; }
+
