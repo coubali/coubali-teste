@@ -52,6 +52,7 @@
 .instagramIcon::before { inset: 26%; border: 1.5px solid currentColor; }
 .instagramIcon::after { width: .16rem; height: .16rem; top: 12%; right: 12%; background: currentColor; }
 .heroMedia { position: relative; min-width: 0; min-height: 370px; background: #eee8de; }
+[data-holiday-theme="on"] .festiveHero .heroMedia { background: linear-gradient(180deg, #8a0205 0%, #860104 52%, #7a0204 100%); }
 .festiveHero .heroPhoto { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; object-fit: contain; object-position: center; }
 .storeBenefits { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; margin-block: 1.45rem 0; }
 .storeBenefits li { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: .6rem; min-height: 88px; padding: .85rem .5rem; border: 1px solid #e2ddd5; font-size: .875rem; font-weight: 600; line-height: 1.3; }
@@ -129,7 +130,7 @@ h3 { font-weight: 600; letter-spacing: -.012em; }
 
 
 /* Paleta de fim de ano no cabeçalho, no catálogo e nos quadros de informação. */
-.festiveHero .festiveLabel { font-size: .75rem; letter-spacing: .07em; text-transform: none; }
+.festiveHero .festiveLabel { font-size: .75rem; letter-spacing: .07em; text-transform: uppercase; }
 body:not([data-holiday-theme="off"]) .storefrontHeader nav button,
 body:not([data-holiday-theme="off"]) .storefrontHeader .cartButton,
 body:not([data-holiday-theme="off"]) .storefrontMain .catalogHead h2,
