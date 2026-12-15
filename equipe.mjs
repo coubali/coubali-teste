@@ -2,6 +2,7 @@ import {$,escape as e,image,api} from './ui.mjs';
 import {fields,money} from './shared.mjs';
 const area=$('teamBody');
 let products=[];
+let referenceQuery='';
 function login(){
  $('logout').hidden=true;
  area.innerHTML='<p class="muted">Use o código da equipe configurado no Railway.</p><form id="login"><label class="field">Código de acesso da equipe<input type="password" name="code" required autocomplete="current-password"></label><button class="primary">Entrar</button><p class="error" id="staffError" role="alert"></p></form>';
@@ -20,6 +21,11 @@ async function dashboard(){
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
  $('logout').hidden=false;
  area.innerHTML=toolbar()+`<h2>Produtos</h2><button class="primary" id="newProduct">Cadastrar produto</button>
+ <form id="referenceSearch" role="search" aria-label="Buscar produtos por referência">
+  <label class="field">Referência do produto<input id="referenceQuery" type="search" placeholder="Ex.: 3697" value="${e(referenceQuery)}" autocomplete="off"></label>
+  <div class="toolbar"><button class="secondary" type="submit">Buscar</button><button class="linkButton" type="button" id="clearReference">Limpar busca</button></div>
+ </form>
+ <p id="referenceResults" class="muted" role="status"></p>
  <p id="productFeedback" role="status"></p>
  <div class="staffList">${products.map(p=>`<article class="productRow">
   <div><strong>${e(p.name)}</strong><p>${e(p.ref)} · ${e(p.category)} · ${p.active?'Ativo':'Inativo'}</p></div>
@@ -31,6 +37,23 @@ async function dashboard(){
  <dialog id="deleteProduct" aria-labelledby="deleteProductTitle"><div class="dialogTop"><h2 id="deleteProductTitle">Excluir produto?</h2></div><p id="deleteProductNote"></p>
  <div class="toolbar"><button type="button" class="secondary" id="cancelDelete" autofocus>Cancelar</button><button type="button" class="primary" id="confirmDelete">Confirmar exclusão</button></div></dialog>`;
  bind();$('newProduct').onclick=()=>editor();
+ const search=$('referenceQuery');
+ const rows=[...area.querySelectorAll('.staffList .productRow')];
+ function filterByReference(){
+  referenceQuery=search.value;
+  const query=referenceQuery.trim().toLocaleLowerCase('pt-BR');
+  let count=0;
+  rows.forEach((row,index)=>{
+   row.hidden=!products[index].ref.toLocaleLowerCase('pt-BR').includes(query);
+   if(!row.hidden)count++;
+  });
+  $('referenceResults').textContent=query?(count===0?'Nenhum produto encontrado para essa referência.':count===1?'1 produto encontrado':count+' produtos encontrados'):'';
+  $('clearReference').hidden=!referenceQuery;
+ }
+ $('referenceSearch').onsubmit=event=>{event.preventDefault();filterByReference();};
+ search.oninput=filterByReference;
+ $('clearReference').onclick=()=>{search.value='';filterByReference();search.focus();};
+ filterByReference();
  for(const button of area.querySelectorAll('[data-edit]'))button.onclick=()=>editor(products.find(p=>p.ref===button.dataset.edit));
  const confirm=$('deleteProduct');
  $('cancelDelete').onclick=()=>confirm.close();
