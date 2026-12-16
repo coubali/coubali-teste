@@ -32,7 +32,7 @@ export function validateProfile(input) {
 export const money = cents=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 
 export const variantPrice = (product,variant) => variant?.price ?? (product.sale || product.price);
-export const variantOnSale = (product,variant) => variant?.price == null && product.sale > 0;
+export const variantOnSale = (product,variant) => variantPrice(product,variant) < product.price;
 
 export function variantPhoto(p,v) {
  if(!p||!v) return '';

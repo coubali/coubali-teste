@@ -11,8 +11,11 @@ const hasSale=p=>p.variants.some(v=>variantOnSale(p,v));
 function priceHtml(p,variants=p.variants){
  if(!variants.length)return 'Indisponível';
  const prices=variants.map(v=>variantPrice(p,v));
- if(new Set(prices).size>1)return 'A partir de '+money(Math.min(...prices));
- return (variants.every(v=>variantOnSale(p,v))?'<del>'+money(p.price)+'</del> ':'')+money(prices[0]);
+ const minimum=Math.min(...prices);
+ const minimumVariants=variants.filter((_,index)=>prices[index]===minimum);
+ const original=minimumVariants.every(v=>variantOnSale(p,v))?'<del>'+money(p.price)+'</del> ':'';
+ const prefix=prices.some(price=>price!==minimum)?'A partir de ':'';
+ return prefix+original+money(minimum);
 }
 const currentRows=()=>cart.map(item=>({...item,...find(item.ref,item.id)}));
 const total=()=>currentRows().reduce((sum,item)=>sum+(item.p&&item.v?variantPrice(item.p,item.v)*item.quantity:0),0);
