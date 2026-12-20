@@ -46,7 +46,7 @@ function render(){
  $('results').textContent=items.length===1?'1 produto':items.length+' produtos';
  $('grid').innerHTML=items.map(p=>{
   const url='/?produto='+encodeURIComponent(p.ref);
-  return '<article class="card"><a class="media" data-product href="'+url+'" aria-label="Ver '+e(p.name)+'">'+image(p.photo,p.name)+(hasSale(p)?'<span class="badge">Promoção</span>':'')+'</a><p class="muted">'+e(p.category)+' · '+e(p.ref)+'</p><a class="title" data-product href="'+url+'">'+e(p.name)+'</a><p class="price">'+priceHtml(p)+'</p></article>';
+  return '<article class="card"><a class="media" data-product href="'+url+'" aria-label="Ver '+e(p.name)+'">'+image(p.photo,p.name,'',true)+(hasSale(p)?'<span class="badge">Promoção</span>':'')+'</a><p class="muted">'+e(p.category)+' · '+e(p.ref)+'</p><a class="title" data-product href="'+url+'">'+e(p.name)+'</a><p class="price">'+priceHtml(p)+'</p></article>';
  }).join('')||'<p>Nenhum produto encontrado.</p>';
 }
 function descriptionHtml(value) {

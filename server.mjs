@@ -55,10 +55,27 @@ const archivedTest=db.prepare(`UPDATE orders
    AND COALESCE(json_extract(payload,'$.archived'),0)=0`).run();
 if(archivedTest.changes===1) console.log('COUBALI: solicitação de teste CB-000001 arquivada.');
 const holidayThemeEnabled=()=>db.prepare('SELECT value FROM settings WHERE key=?').get('holiday_theme')?.value!=='off';
-const list=()=>db.prepare('SELECT payload FROM products ORDER BY rowid').all().map(row=>JSON.parse(row.payload));
 const demoRefs=new Set(seed.map(product=>product.ref.toUpperCase()));
-const visibleProducts=()=>list().filter(p=>p.active&&(!isPublic||!demoRefs.has(p.ref.toUpperCase())))
- .map(p=>({...p,variants:p.variants.filter(v=>v.active!==false)}));
+const productByRef=ref=>{
+ const row=db.prepare('SELECT payload FROM products WHERE ref=?').get(ref);
+ return row&&JSON.parse(row.payload);
+};
+const isVisible=p=>p.active&&(!isPublic||!demoRefs.has(p.ref.toUpperCase()));
+function* visibleProducts(){
+ for(const row of db.prepare("SELECT payload FROM products WHERE json_extract(payload,'$.active')=1 ORDER BY rowid").iterate()){
+  const p=JSON.parse(row.payload);
+  if(isVisible(p))yield {...p,variants:p.variants.filter(v=>v.active!==false)};
+ }
+}
+function catalogPhoto(src,ref,variant='',index=0){
+ return src?.startsWith('data:')?'/foto-produto?'+new URLSearchParams({ref,variante:variant,indice:String(index)}):src;
+}
+function publicProduct(p){
+ return {...p,photo:catalogPhoto(p.photo,p.ref),variants:p.variants.map(v=>({...v,
+  photos:v.photos.map((src,index)=>catalogPhoto(src,p.ref,v.id,index)),
+  swatch:catalogPhoto(v.swatch,p.ref,v.id,-1)
+ }))};
+}
 const sessions=new Map();
 const digest=value=>createHash('sha256').update(value).digest();
 const authenticated=req=>{
@@ -155,9 +172,10 @@ function order(input,req){
    const session=rememberNew&&previous.remembered&&previous.customerId&&previous.mode===storeMode&&!rememberedCustomer(req)?rememberCustomer(previous.customerId):null;
    db.exec('COMMIT');return {value:publicOrder(previous),cookie:session};
   }
-  const seen=new Set(),catalog=visibleProducts();
+  const seen=new Set(),catalog=new Map();
   const items=request.map(({ref,id,quantity})=>{
-   const p=catalog.find(product=>product.ref===ref), v=p?.variants.find(variant=>variant.id===id);
+   if(!catalog.has(ref))catalog.set(ref,productByRef(ref));
+   const p=catalog.get(ref), v=p&&isVisible(p)?p.variants.find(variant=>variant.id===id&&variant.active!==false):undefined;
    const key=JSON.stringify([ref,id]);
    if(seen.has(key)||!Number.isSafeInteger(quantity)||quantity<1||!v||quantity>v.stock) problem(409,'Uma combinação do carrinho não está disponível na quantidade escolhida. Revise seu carrinho.');
    seen.add(key);
@@ -204,7 +222,7 @@ const app=createServer(async(req,res)=>{
    const bytes=data?Buffer.from(data[2],'base64'):await readSiteFile(isPublic?'assets/logo.png':'assets/demo-0.jpg');
    return res.writeHead(200,{...headers,'Content-Type':type}).end(bytes);
   }
-  if(req.method==='GET'&&path==='/api/catalogo') return send(res,200,visibleProducts());
+  if(req.method==='GET'&&path==='/api/catalogo') return send(res,200,Array.from(visibleProducts(),publicProduct));
   if(req.method==='GET'&&path==='/api/cliente'){
    const saved=rememberedCustomer(req);
    return send(res,200,saved?{name:JSON.parse(saved.payload).name}:null);
@@ -219,13 +237,17 @@ const app=createServer(async(req,res)=>{
    return send(res,201,result.value,result.cookie?{'Set-Cookie':customerCookie(result.cookie,customerTTL)}:{});
   }
   if(req.method==='GET'&&path==='/foto-produto'){
-   const p=visibleProducts().find(item=>item.ref===requestUrl.searchParams.get('ref'));
-   const variant=p?.variants.find(item=>item.id===requestUrl.searchParams.get('variante'));
-   const photo=variantPhoto(p,variant);
+   const p=productByRef(requestUrl.searchParams.get('ref')||'');
+   if(!p||!isVisible(p))problem(404,'Foto não encontrada.');
+   const variantId=requestUrl.searchParams.get('variante');
+   const variant=p.variants.find(item=>item.id===variantId&&item.active!==false);
+   const index=requestUrl.searchParams.get('indice');
+   const photo=index===null?variantPhoto(p,variant):!variantId?p.photo:index==='-1'?variant?.swatch:variant?.photos[Number(index)];
    if(!photo)problem(404,'Foto não encontrada.');
    const upload=/^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(photo);
    if(upload)return res.writeHead(200,{...headers,'Content-Type':upload[1]}).end(Buffer.from(upload[2],'base64'));
-   return res.writeHead(200,{...headers,'Content-Type':'image/jpeg'}).end(await readSiteFile(photo.slice(1)));
+   const relative=photo.slice(1);
+   return res.writeHead(200,{...headers,'Content-Type':types[relative.split('.').pop()]}).end(await readSiteFile(relative));
   }
   if(req.method==='POST'&&path==='/api/login'){
    attempts=attempts.filter(t=>Date.now()-t<60000);
@@ -259,7 +281,17 @@ const app=createServer(async(req,res)=>{
     return send(res,200,{ok:true});
    }
    if(req.method==='GET'&&path==='/api/equipe/clientes') return send(res,200,db.prepare('SELECT id, payload, created_at FROM customers WHERE mode=? ORDER BY id DESC').all(storeMode).map(row=>({id:row.id,profile:JSON.parse(row.payload),created:row.created_at})));
-   if(req.method==='GET'&&path==='/api/equipe/produtos') return send(res,200,list());
+   if(req.method==='GET'&&path==='/api/equipe/produtos'){
+    const ref=requestUrl.searchParams.get('ref');
+    if(ref!==null){
+     const value=productByRef(ref);
+     if(!value)problem(404,'Produto não encontrado. Atualize a lista.');
+     return send(res,200,value);
+    }
+    return send(res,200,db.prepare(`SELECT ref,json_extract(payload,'$.name') AS name,
+     json_extract(payload,'$.category') AS category,json_extract(payload,'$.subcategory') AS subcategory,
+     json_extract(payload,'$.active') AS active FROM products ORDER BY rowid`).all());
+   }
    if(req.method==='GET'&&path==='/api/equipe/pedidos') return send(res,200,db.prepare('SELECT payload FROM orders WHERE COALESCE(json_extract(payload,\'$.archived\'),0)=0 ORDER BY id DESC').all().map(row=>JSON.parse(row.payload)));
    if(req.method==='POST'&&path==='/api/equipe/sair'){
     sessions.delete(id);return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});

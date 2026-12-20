@@ -54,7 +54,15 @@ async function dashboard(){
  search.oninput=filterByReference;
  $('clearReference').onclick=()=>{search.value='';filterByReference();search.focus();};
  filterByReference();
- for(const button of area.querySelectorAll('[data-edit]'))button.onclick=()=>editor(products.find(p=>p.ref===button.dataset.edit));
+ for(const button of area.querySelectorAll('[data-edit]'))button.onclick=async()=>{
+  const status=$('productFeedback');
+  button.disabled=true;status.className='';status.textContent='Carregando produto…';
+  try {
+   const product=await api('/api/equipe/produtos?'+new URLSearchParams({ref:button.dataset.edit}));
+   if(button.isConnected)editor(product);
+  }catch(error){status.className='error';status.textContent=error.message;}
+  finally {button.disabled=false;}
+ };
  const confirm=$('deleteProduct');
  $('cancelDelete').onclick=()=>confirm.close();
  for(const button of area.querySelectorAll('[data-action]')){
