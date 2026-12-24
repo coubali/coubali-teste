@@ -128,6 +128,17 @@ function editor(p){
  <p class="error" role="alert" id="staffError"></p></form>`;
  bind();
  const variants=$('variants');
+ const colorKey=row=>row.querySelector('[name=color]').value.trim().toLocaleLowerCase('pt-BR');
+ const activeControl=row=>row.querySelector('[name=variantActive]');
+ const colorRows=row=>[...variants.children].filter(other=>colorKey(other)===colorKey(row));
+ function updateColorButtons(){
+  const colors=$('hasColor').checked;
+  for(const row of variants.children){
+   const button=row.querySelector('[data-toggle-color]');
+   button.hidden=!colors||!colorKey(row);
+   if(!button.hidden)button.textContent=colorRows(row).some(other=>activeControl(other).checked)?'Inativar cor':'Reativar cor';
+  }
+ }
  function setFields(){
   const colors=$('hasColor').checked,sizes=$('hasSize').checked;
   for(const row of variants.children){
@@ -138,6 +149,7 @@ function editor(p){
    row.querySelector('[name=variantPrice]').closest('label').hidden=!colors;
   }
   $('newVariant').hidden=!colors&&!sizes;
+  updateColorButtons();
  }
  function addVariant(v={stock:0}){
   const row=document.createElement('fieldset');
@@ -146,6 +158,7 @@ function editor(p){
   row.photos=[...(v.photos||[])];
   row.innerHTML=`<legend>Variação</legend><div class="formGrid">${input('color','Cor',v.color)}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}${input('variantPrice','Preço da cor em reais (opcional)',v.price!=null?v.price/100:'','number','min="0.01" max="999999.99" step="0.01"')}</div>
   <label><input type="checkbox" name="variantActive" ${v.active!==false?'checked':''}> Combinação ativa na vitrine</label>
+  <div class="toolbar"><button type="button" class="secondary" data-toggle-color hidden>Inativar cor</button></div>
   <div class="variantPhotoField">
    <label class="field">Adicionar fotos de detalhes<input name="photos" type="file" accept="${accept}" multiple></label>
    <p class="muted">Escolha uma ou mais fotos por vez.  <span class="variantPhotoCount" aria-live="polite"></span></p>
@@ -156,7 +169,15 @@ function editor(p){
   <button class="linkButton" type="button">Remover combinação</button>`;
   const colorInput=row.querySelector('[name=color]');
   const priceInput=row.querySelector('[name=variantPrice]');
-  const sameColorRows=()=>[...variants.children].filter(other=>other!==row&&colorInput.value.trim()&&other.querySelector('[name=color]').value.trim().toLocaleLowerCase('pt-BR')===colorInput.value.trim().toLocaleLowerCase('pt-BR'));
+  const sameColorRows=()=>colorKey(row)?colorRows(row).filter(other=>other!==row):[];
+  row.querySelector('[data-toggle-color]').onclick=()=>{
+   const controls=colorRows(row).map(activeControl);
+   const activate=!controls.some(control=>control.checked);
+   for(const control of controls)control.checked=activate;
+   updateColorButtons();
+  };
+  activeControl(row).onchange=updateColorButtons;
+  colorInput.oninput=updateColorButtons;
   colorInput.addEventListener('change',()=>{
    const match=sameColorRows()[0];
    if(match)priceInput.value=match.querySelector('[name=variantPrice]').value;
@@ -194,7 +215,7 @@ function editor(p){
   };
   renderPhotos();
   row.querySelector(':scope > button').onclick=()=>{
-   if(variants.children.length>1)row.remove();
+   if(variants.children.length>1){row.remove();updateColorButtons();}
    else $('staffError').textContent='É necessário manter uma combinação.';
   };
   variants.append(row);setFields();
