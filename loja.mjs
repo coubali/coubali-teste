@@ -33,7 +33,9 @@ function modal(title,html){
  if(!open)dialog.showModal();
  dialog.scrollTop=0;
 }
-const catalogCategories=['Todos',...storeCategories.slice(0,-1),'Promoções',storeCategories.at(-1)];
+const walletCategory='Carteiras';
+const walletSubcategories=['Carteiras masculinas','Carteiras femininas'];
+const catalogCategories=['Todos',...storeCategories.slice(0,-1),walletCategory,'Promoções',storeCategories.at(-1)];
 function restoreCatalogFilter(){
  const params=new URLSearchParams(location.search);
  const category=categoryKey(params.get('categoria'));
@@ -58,7 +60,7 @@ function selectCatalogFilter(category,sub=''){
  if(url.href!==location.href)history.pushState(null,'',url);
  render();
 }
-const subcategoriesFor=name=>uniqueCategories(catalog.flatMap(p=>p.classifications.filter(link=>link.category===name).map(link=>link.subcategory)));
+const subcategoriesFor=name=>name===walletCategory?walletSubcategories:uniqueCategories(catalog.flatMap(p=>p.classifications.filter(link=>link.category===name).map(link=>link.subcategory)));
 function filterButton(name,index){
  const subs=subcategoriesFor(name), selected=name===focusCategory;
  const trigger='<button class="pill" type="button" data-category="'+e(name)+'" aria-pressed="'+selected+'"'+(subs.length?' aria-expanded="false" aria-controls="subcategories-'+index+'"':'')+'>'+e(name)+'</button>';
@@ -353,7 +355,23 @@ window.addEventListener('popstate',()=>{
 $('search').oninput=render;
 $('subcategory').onchange=event=>selectCatalogFilter(focusCategory,event.target.value);
 $('cart').onclick=()=>{if(!pending)showCart();};
-async function refresh(){catalog=(await api('/api/catalogo')).map(p=>({...p,...classifyProduct(p),classifications:(p.classifications||[p]).map(classifyProduct)}));restoreCatalogFilter();render();}
+function catalogClassifications(product){
+ const links=(product.classifications||[product]).map(classifyProduct);
+ const wallets=new Set();
+ for(const {category,subcategory} of links){
+  const names=[category,subcategory].map(categoryKey);
+  if(names.some(name=>/^carteiras? masculinas?$/.test(name)))wallets.add(walletSubcategories[0]);
+  if(names.some(name=>/^carteiras? femininas?$/.test(name)))wallets.add(walletSubcategories[1]);
+ }
+ const existingWallets=links.filter(link=>categoryKey(link.category)===categoryKey(walletCategory));
+ if(existingWallets.length&&!wallets.size)wallets.add('');
+ return [...links.filter(link=>!existingWallets.includes(link)),...[...wallets].map(subcategory=>({category:walletCategory,subcategory}))];
+}
+async function refresh(){
+ catalog=(await api('/api/catalogo')).map(p=>({...p,...classifyProduct(p),classifications:catalogClassifications(p)}));
+ restoreCatalogFilter();
+ render();
+}
 remember();
 refresh().then(()=>{
  if(focusCategory!=='Todos'&&!new URLSearchParams(location.search).has('produto'))$('catalogo').scrollIntoView();
