@@ -3,7 +3,10 @@ import {fields,money,storeCategories,categoryKey,classifyProduct,uniqueCategorie
 const area=$('teamBody');
 let products=[];
 let referenceQuery='';
+const previousViews=[];
+let navigating=false;
 function login(){
+ previousViews.length=0;
  $('logout').hidden=true;
  area.innerHTML='<p class="muted">Use o código da equipe configurado no Railway.</p><form id="login"><label class="field">Código de acesso da equipe<input type="password" name="code" required autocomplete="current-password"></label><button class="primary">Entrar</button><p class="error" id="staffError" role="alert"></p></form>';
  $('login').onsubmit=async event=>{
@@ -13,9 +16,34 @@ function login(){
  };
 }
 function toolbar(){
- return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button><button class="secondary" id="holidayTheme">Tema natalino</button><button class="secondary" id="classifications">Categorias e subcategorias</button></div>';
+ return '<div class="toolbar">'+(previousViews.length?'<button class="secondary" type="button" id="backInTeam">Voltar</button>':'')+'<button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button><button class="secondary" id="holidayTheme">Tema natalino</button><button class="secondary" id="classifications">Categorias e subcategorias</button></div>';
 }
-function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront;$('holidayTheme').onclick=holidayTheme;$('classifications').onclick=()=>manageClassifications(); }
+async function openTeamView(render){
+ if(navigating)return;
+ navigating=true;
+ const previous=document.createDocumentFragment();
+ const focus=document.activeElement;
+ const scrollTop=window.scrollY;
+ const productList=!!$('referenceSearch');
+ previous.append(...area.childNodes);
+ previousViews.push({previous,focus,scrollTop,productList});
+ try{await render();window.scrollTo(0,0);}
+ finally{navigating=false;}
+}
+async function backInTeam(){
+ if(navigating)return;
+ const view=previousViews.pop();
+ if(!view)return;
+ if(view.productList)await dashboard();
+ else area.replaceChildren(view.previous);
+ if(view.focus?.isConnected)view.focus.focus({preventScroll:true});
+ window.scrollTo(0,view.scrollTop);
+}
+function bind(){
+ const sections={products:dashboard,orders,clients,storefront,holidayTheme,classifications:manageClassifications};
+ for(const [id,render] of Object.entries(sections))$(id).onclick=()=>openTeamView(render);
+ if($('backInTeam'))$('backInTeam').onclick=backInTeam;
+}
 async function dashboard(){
  try {products=await api('/api/equipe/produtos');}
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
@@ -36,7 +64,7 @@ async function dashboard(){
   </div></article>`).join('')||'<p>Nenhum produto cadastrado.</p>'}</div>
  <dialog id="deleteProduct" aria-labelledby="deleteProductTitle"><div class="dialogTop"><h2 id="deleteProductTitle">Excluir produto?</h2></div><p id="deleteProductNote"></p>
  <div class="toolbar"><button type="button" class="secondary" id="cancelDelete" autofocus>Cancelar</button><button type="button" class="primary" id="confirmDelete">Confirmar exclusão</button></div></dialog>`;
- bind();$('newProduct').onclick=()=>editor();
+ bind();$('newProduct').onclick=()=>openTeamView(()=>editor());
  const search=$('referenceQuery');
  const rows=[...area.querySelectorAll('.staffList .productRow')];
  function filterByReference(){
@@ -59,7 +87,7 @@ async function dashboard(){
   button.disabled=true;status.className='';status.textContent='Carregando produto…';
   try {
    const product=await api('/api/equipe/produtos?'+new URLSearchParams({ref:button.dataset.edit}));
-   if(button.isConnected)editor(product);
+   if(button.isConnected){status.textContent='';await openTeamView(()=>editor(product));}
   }catch(error){status.className='error';status.textContent=error.message;}
   finally {button.disabled=false;}
  };
@@ -296,6 +324,7 @@ function editor(p){
     value.variants.push({id:old.id,active:lookup(row,'variantActive').checked,price:priceField.value?Math.round(priceField.valueAsNumber*100):null,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
    }
    await api('/api/equipe/produtos','PUT',value);
+   previousViews.length=0;
    await dashboard();
   }catch(error){errorLabel.textContent=error.message;}
   finally{submit.disabled=false;}
