@@ -158,3 +158,10 @@ body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; backgro
 .categoryOptions button{display:block;width:100%;padding:.55rem .65rem;text-align:start;border:0;border-radius:.3rem;background:transparent;color:var(--navy);white-space:normal}
 .categoryOptions button:hover,.categoryOptions button[aria-current=true]{background:var(--cream)}
 @media(max-width:650px){.categoryOptions,.categoryFilter:last-child .categoryOptions{position:static;width:100%;min-width:0;max-width:100%;box-shadow:none}.categoryOptions button{min-height:44px}}
+
+.teamMainMenu{display:grid;gap:.75rem;max-width:44rem}
+.teamMainMenu button{width:100%;min-height:50px;padding:.8rem 1rem;border:1px solid var(--navy);border-radius:.7rem;background:var(--navy);color:#fff;font-weight:700;text-align:center}
+.teamMainMenu button:hover{background:var(--dark)}
+.teamMainMenu #menuLogout{background:transparent;color:var(--navy)}
+.teamMainMenu #menuLogout:hover{background:var(--cream)}
+.team .teamMenuSettings{max-width:44rem;margin-top:1.2rem;border:0;padding:0}

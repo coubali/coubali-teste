@@ -11,12 +11,27 @@ function login(){
  area.innerHTML='<p class="muted">Use o código da equipe configurado no Railway.</p><form id="login"><label class="field">Código de acesso da equipe<input type="password" name="code" required autocomplete="current-password"></label><button class="primary">Entrar</button><p class="error" id="staffError" role="alert"></p></form>';
  $('login').onsubmit=async event=>{
   event.preventDefault();
-  try {await api('/api/login','POST',Object.fromEntries(new FormData(event.currentTarget)));if(location.hash.startsWith('#pedido-')){$('logout').hidden=false;await orders();}else await dashboard();}
+  try {await api('/api/login','POST',Object.fromEntries(new FormData(event.currentTarget)));teamHome();if(location.hash.startsWith('#pedido-'))await openTeamView(orders);}
   catch(error){$('staffError').textContent=error.message;}
  };
 }
 function toolbar(){
- return '<div class="toolbar">'+(previousViews.length?'<button class="secondary" type="button" id="backInTeam">Voltar</button>':'')+'<button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button><button class="secondary" id="holidayTheme">Tema natalino</button><button class="secondary" id="classifications">Categorias e subcategorias</button></div>';
+ return '<nav class="toolbar" aria-label="Navegação do painel">'+(previousViews.length?'<button class="secondary" type="button" id="backInTeam">Voltar</button>':'')+'<button class="secondary" type="button" id="teamHome">Menu do painel</button></nav>';
+}
+function teamHome(){
+ previousViews.length=0;
+ $('logout').hidden=true;
+ area.innerHTML='<nav class="teamMainMenu" aria-label="Menu da equipe">'+
+  '<button type="button" id="classifications">Categorias</button>'+
+  '<button type="button" id="products">Produtos</button>'+
+  '<button type="button" id="orders">Histórico de pedidos</button>'+
+  '<button type="button" id="menuLogout">Sair</button></nav>'+
+  '<details class="teamMenuSettings"><summary>Outras opções</summary><div class="toolbar">'+
+  '<button class="secondary" type="button" id="clients">Clientes</button>'+
+  '<button class="secondary" type="button" id="storefront">Alterar imagem da vitrine</button>'+
+  '<button class="secondary" type="button" id="holidayTheme">Tema natalino</button></div></details><p id="menuError" class="error" role="alert"></p>';
+ bind();
+ $('menuLogout').onclick=signOut;
 }
 async function openTeamView(render){
  if(navigating)return;
@@ -25,8 +40,9 @@ async function openTeamView(render){
  const focus=document.activeElement;
  const scrollTop=window.scrollY;
  const productList=!!$('referenceSearch');
+ const logoutHidden=$('logout').hidden;
  previous.append(...area.childNodes);
- previousViews.push({previous,focus,scrollTop,productList});
+ previousViews.push({previous,focus,scrollTop,productList,logoutHidden});
  try{await render();window.scrollTo(0,0);}
  finally{navigating=false;}
 }
@@ -35,13 +51,17 @@ async function backInTeam(){
  const view=previousViews.pop();
  if(!view)return;
  if(view.productList)await dashboard();
- else area.replaceChildren(view.previous);
+ else {
+  area.replaceChildren(view.previous);
+  $('logout').hidden=view.logoutHidden;
+ }
  if(view.focus?.isConnected)view.focus.focus({preventScroll:true});
  window.scrollTo(0,view.scrollTop);
 }
 function bind(){
  const sections={products:dashboard,orders,clients,storefront,holidayTheme,classifications:manageClassifications};
- for(const [id,render] of Object.entries(sections))$(id).onclick=()=>openTeamView(render);
+ for(const [id,render] of Object.entries(sections))if($(id))$(id).onclick=()=>openTeamView(render);
+ if($('teamHome'))$('teamHome').onclick=()=>{teamHome();window.scrollTo(0,0);};
  if($('backInTeam'))$('backInTeam').onclick=backInTeam;
 }
 async function dashboard(){
@@ -429,7 +449,7 @@ async function clients(){
 async function orders(){
  try{
   const values=await api('/api/equipe/pedidos');
-  area.innerHTML=toolbar()+'<h2>Solicitações</h2><p class="muted">As solicitações aguardam confirmação da equipe.</p>'+
+  area.innerHTML=toolbar()+'<h2>Histórico de pedidos</h2><p class="muted">As solicitações aguardam confirmação da equipe.</p>'+
    (values.map(order=>`<details id="pedido-${e(order.number)}"><summary><strong>${e(order.number)}</strong> · ${order.mode==='public'?'Pedido da loja':'Teste'} · ${e(order.status)} · ${money(order.subtotal)}</summary>
     <dl>${fields.map(([key,label])=>'<dt>'+label+'</dt><dd>'+e(order.profile[key]||'—')+'</dd>').join('')}</dl>
     ${order.items.map(item=>'<article class="cartLine">'+image(item.photo,item.name)+'<div><strong>'+e(item.name)+'</strong><p>'+[item.ref,item.color,item.size,item.quantity+' un.',money(item.price*item.quantity)].filter(Boolean).map(e).join(' · ')+'</p></div></article>').join('')}</details>`).join('')||'<p>Nenhuma solicitação registrada.</p>');
@@ -438,7 +458,19 @@ async function orders(){
   if(selected){selected.open=true;selected.scrollIntoView();}
  }catch(error){if(error.status===401)login();else area.textContent=error.message;}
 }
-$('logout').onclick=async()=>{await api('/api/equipe/sair','POST',{});login();};
-if(location.hash.startsWith('#pedido-')){
- try{await api('/api/equipe/produtos');$('logout').hidden=false;await orders();}catch{login();}
-}else await dashboard();
+async function signOut(event){
+ const button=event.currentTarget;
+ button.disabled=true;
+ try{await api('/api/equipe/sair','POST',{});login();}
+ catch(error){
+  if(error.status===401){login();return;}
+  const status=$('menuError');
+  if(status)status.textContent=error.message;
+ }finally{button.disabled=false;}
+}
+$('logout').onclick=signOut;
+try{
+ await api('/api/equipe/produtos');
+ teamHome();
+ if(location.hash.startsWith('#pedido-'))await openTeamView(orders);
+}catch(error){if(error.status===401)login();else area.textContent=error.message;}
