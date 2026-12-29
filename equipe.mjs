@@ -323,9 +323,21 @@ function editor(p){
     const priceField=lookup(row,'variantPrice');
     value.variants.push({id:old.id,active:lookup(row,'variantActive').checked,price:priceField.value?Math.round(priceField.valueAsNumber*100):null,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
    }
-   await api('/api/equipe/produtos','PUT',value);
+   const saved=await api('/api/equipe/produtos','PUT',value);
+   if(!form.isConnected)return;
+   const query=referenceQuery.trim().toLocaleLowerCase('pt-BR');
+   if(p&&query&&!saved.ref.toLocaleLowerCase('pt-BR').includes(query))referenceQuery=saved.ref;
    previousViews.length=0;
    await dashboard();
+   const status=$('productFeedback');
+   if(status)status.textContent='Produto salvo.';
+   if(p){
+    const editButton=[...area.querySelectorAll('[data-edit]')].find(button=>button.dataset.edit===saved.ref);
+    if(editButton){
+     editButton.closest('.productRow').scrollIntoView({block:'center'});
+     editButton.focus({preventScroll:true});
+    }
+   }
   }catch(error){errorLabel.textContent=error.message;}
   finally{submit.disabled=false;}
  };
