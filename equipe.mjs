@@ -176,39 +176,38 @@ const accept='image/jpeg,image/png,image/webp';
 const input=(name,label,value='',type='text',extra='')=>'<label class="field">'+label+'<input name="'+name+'" type="'+type+'" value="'+e(value)+'" '+extra+'></label>';
 function editor(p){
  const initial=p||{ref:'',name:'',category:'',subcategory:'',description:'',price:0,sale:0,active:true,colors:false,sizes:false,variants:[{stock:0}]};
- const classification=classifyProduct(initial);
- const groups=products.map(classifyProduct);
- const catList=uniqueCategories([...storeCategories,...groups.map(p=>p.category)]);
+ const names=key=>uniqueCategories(products.map(product=>product[key])).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ function classificationField(key,label,required=false){
+  const values=names(key);
+  const listId=key+'Suggestions';
+  return '<div>'+input(key,label,initial[key],'text','list="'+listId+'" maxlength="60"'+(required?' required':''))+
+   '<datalist id="'+listId+'">'+options(values)+'</datalist>'+
+   '<details data-classification-field="'+key+'"><summary>Ver '+(required?'categorias':'subcategorias')+' cadastradas</summary>'+
+   (values.length?'<select aria-label="'+e(label)+' cadastrada"><option value="">Selecione</option>'+options(values)+'</select>':'<p class="muted">Nenhuma opção cadastrada.</p>')+
+   '</details></div>';
+ }
  area.innerHTML=toolbar()+`<h2>${p?'Editar produto':'Cadastrar produto'}</h2><form id="editor">
  <div class="formGrid">${input('ref','Referência',initial.ref,'text','required maxlength="50"')}${input('name','Nome',initial.name,'text','required maxlength="100"')}
- ${input('category','Categoria',classification.category,'text','list="categories" required maxlength="60"')}${input('subcategory','Subcategoria (opcional)',classification.subcategory,'text','list="subcategories" maxlength="60"')}
+ ${classificationField('category','Categoria',true)}${classificationField('subcategory','Subcategoria (opcional)')}
  ${input('price','Preço em reais',initial.price?initial.price/100:'','number','required min="0.01" max="999999.99" step="0.01"')}${input('sale','Preço promocional (opcional)',initial.sale?initial.sale/100:'','number','min="0.01" max="999999.99" step="0.01"')}</div>
- <datalist id="categories">${catList.map(x=>'<option value="'+e(x)+'"></option>').join('')}</datalist><datalist id="subcategories"></datalist>
  <label class="field">Descrição<textarea name="description" maxlength="1800" rows="7" aria-describedby="descriptionHelp">${e(initial.description)}</textarea><small id="descriptionHelp" class="muted">Separe os parágrafos com uma linha em branco. Escreva cada medida, material ou aviso em sua própria linha.</small></label>
  <label class="field">Foto principal<input name="mainPhoto" type="file" accept="${accept}"></label>${initial.photo?image(initial.photo,'Foto principal atual','smallImage')+' <label><input type="checkbox" name="clearMain"> Remover foto principal atual</label>':''}
  <div class="toolbar"><label><input name="active" type="checkbox" ${initial.active?'checked':''}> Visível na vitrine</label><label><input id="hasColor" name="colors" type="checkbox" ${initial.colors?'checked':''}> Tem cores</label><label><input id="hasSize" name="sizes" type="checkbox" ${initial.sizes?'checked':''}> Tem numeração/tamanho</label></div>
  <h3>Combinações e estoque</h3><p class="muted">O preço da cor vale para todos os tamanhos dela. Em branco, usa o preço ou a promoção do produto. Desmarque uma combinação para ocultá-la da vitrine sem perder seu estoque.</p><div id="variants"></div><div class="toolbar"><button class="secondary" type="button" id="newVariant">+ Adicionar combinação</button><button class="primary" id="saveProduct">Salvar produto</button></div>
  <p class="error" role="alert" id="staffError"></p></form>`;
  bind();
- const {category,subcategory}=$('editor').elements;
- function suggestedSubcategories(){
-  const key=categoryKey(classifyProduct({category:category.value}).category);
-  return uniqueCategories(groups.filter(p=>categoryKey(p.category)===key).map(p=>p.subcategory));
+ const editorForm=$('editor');
+ for(const picker of editorForm.querySelectorAll('[data-classification-field]')){
+  const field=editorForm.elements[picker.dataset.classificationField];
+  const select=picker.querySelector('select');
+  if(select)select.onchange=()=>{
+   if(!select.value)return;
+   field.value=select.value;
+   select.value='';
+   picker.open=false;
+   field.focus();
+  };
  }
- function updateSuggestions(){
-  $('subcategories').innerHTML=options(suggestedSubcategories());
- }
- category.oninput=updateSuggestions;
- category.onchange=()=>{
-  const normalized=classifyProduct({category:category.value.trim()});
-  category.value=catList.find(name=>categoryKey(name)===categoryKey(normalized.category))||normalized.category;
-  if(!subcategory.value&&normalized.subcategory)subcategory.value=normalized.subcategory;
-  updateSuggestions();
- };
- subcategory.onchange=()=>{
-  subcategory.value=suggestedSubcategories().find(name=>categoryKey(name)===categoryKey(subcategory.value))||subcategory.value.trim();
- };
- updateSuggestions();
  const variants=$('variants');
  const colorKey=row=>row.querySelector('[name=color]').value.trim().toLocaleLowerCase('pt-BR');
  const activeControl=row=>row.querySelector('[name=variantActive]');
