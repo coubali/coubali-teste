@@ -28,7 +28,7 @@ async function dashboard(){
  <p id="referenceResults" class="muted" role="status"></p>
  <p id="productFeedback" role="status"></p>
  <div class="staffList">${products.map(p=>`<article class="productRow">
-  <div><strong>${e(p.name)}</strong><p>${e(p.ref)} · ${e(p.category)} · ${p.active?'Ativo':'Inativo'}</p></div>
+  <div><strong>${e(p.name)}</strong><p>${e(p.ref)} · ${e(p.category)} · ${p.active?'Ativo':'Inativo'}</p>${p.hasPhoto?image('/api/equipe/produtos/miniatura?'+new URLSearchParams({ref:p.ref}),'Foto de '+p.name,'productThumbnail',true):''}</div>
   <div class="toolbar">
    <button class="secondary" data-edit="${e(p.ref)}">Editar</button>
    <button class="secondary" data-action="${p.active?'inativar':'reativar'}" data-ref="${e(p.ref)}">${p.active?'Inativar':'Reativar'}</button>

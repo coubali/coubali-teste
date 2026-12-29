@@ -202,6 +202,14 @@ async function readSiteFile(relative) {
   return readFile(join(root,relative.slice('assets/'.length)));
  }
 }
+async function sendPhoto(res,photo){
+ if(!photo)problem(404,'Foto não encontrada.');
+ const upload=/^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(photo);
+ if(upload)return res.writeHead(200,{...headers,'Content-Type':upload[1]}).end(Buffer.from(upload[2],'base64'));
+ const relative=photo.slice(1);
+ const bytes=await readSiteFile(relative);
+ return res.writeHead(200,{...headers,'Content-Type':types[relative.split('.').pop()]}).end(bytes);
+}
 const types={html:'text/html',css:'text/css',mjs:'text/javascript',jpg:'image/jpeg',png:'image/png'};
 let attempts=[];
 const app=createServer(async(req,res)=>{
@@ -243,11 +251,7 @@ const app=createServer(async(req,res)=>{
    const variant=p.variants.find(item=>item.id===variantId&&item.active!==false);
    const index=requestUrl.searchParams.get('indice');
    const photo=index===null?variantPhoto(p,variant):!variantId?p.photo:index==='-1'?variant?.swatch:variant?.photos[Number(index)];
-   if(!photo)problem(404,'Foto não encontrada.');
-   const upload=/^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(photo);
-   if(upload)return res.writeHead(200,{...headers,'Content-Type':upload[1]}).end(Buffer.from(upload[2],'base64'));
-   const relative=photo.slice(1);
-   return res.writeHead(200,{...headers,'Content-Type':types[relative.split('.').pop()]}).end(await readSiteFile(relative));
+   return await sendPhoto(res,photo);
   }
   if(req.method==='POST'&&path==='/api/login'){
    attempts=attempts.filter(t=>Date.now()-t<60000);
@@ -281,6 +285,11 @@ const app=createServer(async(req,res)=>{
     return send(res,200,{ok:true});
    }
    if(req.method==='GET'&&path==='/api/equipe/clientes') return send(res,200,db.prepare('SELECT id, payload, created_at FROM customers WHERE mode=? ORDER BY id DESC').all(storeMode).map(row=>({id:row.id,profile:JSON.parse(row.payload),created:row.created_at})));
+   if(req.method==='GET'&&path==='/api/equipe/produtos/miniatura'){
+    const p=productByRef(requestUrl.searchParams.get('ref')||'');
+    const fallback=p?.variants.find(v=>v.active!==false&&v.photos[0])?.photos[0];
+    return await sendPhoto(res,p?.photo||fallback);
+   }
    if(req.method==='GET'&&path==='/api/equipe/produtos'){
     const ref=requestUrl.searchParams.get('ref');
     if(ref!==null){
@@ -290,7 +299,12 @@ const app=createServer(async(req,res)=>{
     }
     return send(res,200,db.prepare(`SELECT ref,json_extract(payload,'$.name') AS name,
      json_extract(payload,'$.category') AS category,json_extract(payload,'$.subcategory') AS subcategory,
-     json_extract(payload,'$.active') AS active FROM products ORDER BY rowid`).all());
+     json_extract(payload,'$.active') AS active,
+     (COALESCE(json_extract(payload,'$.photo'),'')<>'' OR EXISTS (
+      SELECT 1 FROM json_each(payload,'$.variants') AS variant
+      WHERE COALESCE(json_extract(variant.value,'$.active'),1)<>0
+       AND COALESCE(json_extract(variant.value,'$.photos[0]'),'')<>''
+     )) AS hasPhoto FROM products ORDER BY rowid`).all());
    }
    if(req.method==='GET'&&path==='/api/equipe/pedidos') return send(res,200,db.prepare('SELECT payload FROM orders WHERE COALESCE(json_extract(payload,\'$.archived\'),0)=0 ORDER BY id DESC').all().map(row=>JSON.parse(row.payload)));
    if(req.method==='POST'&&path==='/api/equipe/sair'){

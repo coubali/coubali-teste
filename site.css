@@ -149,3 +149,5 @@ body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; backgro
 .productDescription p,.productDescription dl,.productDescription dd {margin:0}
 .productDescription dt {display:inline;font-weight:650}
 .productDescription dd {display:inline}
+
+.productThumbnail{display:block;width:72px;height:72px;margin-top:.5rem;object-fit:contain;border:1px solid var(--line);border-radius:4px}
