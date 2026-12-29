@@ -1,5 +1,5 @@
 import {$,escape as e,image,api} from './ui.mjs';
-import {money,fields,validateProfile,paymentNote,variantPhoto,variantPrice,variantOnSale} from './shared.mjs';
+import {money,fields,validateProfile,paymentNote,variantPhoto,variantPrice,variantOnSale,storeCategories,classifyProduct,categoryKey,uniqueCategories} from './shared.mjs';
 const dialog=$('dialog');
 const isPublic=document.body.dataset.storeMode==='public';
 let catalog=[], focusCategory='Todos', subcategory='', cart=[];
@@ -34,15 +34,15 @@ function modal(title,html){
  dialog.scrollTop=0;
 }
 function render(){
- const categories=[...new Set(['Todos','Bolsas','Calçados','Acessórios','Promoções',...catalog.map(p=>p.category)])];
+ const categories=['Todos',...storeCategories.slice(0,-1),'Promoções',storeCategories.at(-1)];
  $('filters').innerHTML=categories.map(name=>'<button class="pill" type="button" data-category="'+e(name)+'" aria-pressed="'+(name===focusCategory)+'">'+e(name)+'</button>').join('');
- const sub=[...new Set(catalog.filter(p=>p.category===focusCategory&&p.subcategory).map(p=>p.subcategory))];
+ const sub=uniqueCategories(catalog.filter(p=>p.category===focusCategory).map(p=>p.subcategory));
  if(!sub.includes(subcategory))subcategory='';
  $('subcategoryWrap').hidden=!sub.length;
  $('subcategory').innerHTML='<option value="">Todas</option>'+sub.map(name=>'<option value="'+e(name)+'"'+(name===subcategory?' selected':'')+'>'+e(name)+'</option>').join('');
  const query=normalized($('search').value.trim());
  const items=catalog.filter(p=>(focusCategory==='Todos'||(focusCategory==='Promoções'?hasSale(p):p.category===focusCategory))
-  &&(!subcategory||p.subcategory===subcategory)&&normalized([p.name,p.ref,p.category,p.subcategory].join(' ')).includes(query));
+  &&(!subcategory||categoryKey(p.subcategory)===categoryKey(subcategory))&&normalized([p.name,p.ref,p.category,p.subcategory].join(' ')).includes(query));
  $('results').textContent=items.length===1?'1 produto':items.length+' produtos';
  $('grid').innerHTML=items.map(p=>{
   const url='/?produto='+encodeURIComponent(p.ref);
@@ -286,6 +286,6 @@ window.addEventListener('popstate',()=>{if(new URL(location.href).searchParams.h
 $('search').oninput=render;
 $('subcategory').onchange=event=>{subcategory=event.target.value;render();};
 $('cart').onclick=()=>{if(!pending)showCart();};
-async function refresh(){catalog=await api('/api/catalogo');render();}
+async function refresh(){catalog=(await api('/api/catalogo')).map(p=>({...p,...classifyProduct(p)}));render();}
 remember();
 refresh().then(openFromUrl).catch(error=>$('results').textContent=error.message);

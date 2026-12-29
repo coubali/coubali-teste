@@ -1,5 +1,5 @@
 import {$,escape as e,image,api} from './ui.mjs';
-import {fields,money} from './shared.mjs';
+import {fields,money,storeCategories,categoryKey,classifyProduct,uniqueCategories} from './shared.mjs';
 const area=$('teamBody');
 let products=[];
 let referenceQuery='';
@@ -13,9 +13,9 @@ function login(){
  };
 }
 function toolbar(){
- return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button><button class="secondary" id="holidayTheme">Tema natalino</button></div>';
+ return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button><button class="secondary" id="holidayTheme">Tema natalino</button><button class="secondary" id="classifications">Categorias e subcategorias</button></div>';
 }
-function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront;$('holidayTheme').onclick=holidayTheme; }
+function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront;$('holidayTheme').onclick=holidayTheme;$('classifications').onclick=manageClassifications; }
 async function dashboard(){
  try {products=await api('/api/equipe/produtos');}
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
@@ -77,6 +77,46 @@ async function dashboard(){
   };
  }
 }
+const options=names=>names.map(name=>'<option value="'+e(name)+'">'+e(name)+'</option>').join('');
+function manageClassifications(message=''){
+ const groups=products.map(classifyProduct);
+ const names=uniqueCategories(groups.map(p=>p.category));
+ area.innerHTML=toolbar()+'<h2>Categorias e subcategorias</h2>'+
+ '<p>Para remover uma categoria, escolha para onde mover os produtos. Ao remover uma subcategoria, os produtos continuam na categoria atual.</p>'+
+ '<form id="classificationForm"><label class="field">Categoria<select name="category" required><option value="">Selecione</option>'+options(names)+'</select></label>'+
+ '<label class="field">Subcategoria<select name="subcategory"></select></label>'+
+ '<label class="field" id="destinationField">Mover produtos para<select name="destination"></select></label>'+
+ '<button class="secondary" type="submit">Remover classificação</button></form><p id="classificationStatus" role="status">'+e(message)+'</p>';
+ bind();
+ const form=$('classificationForm');
+ const {category,subcategory,destination}=form.elements;
+ function updateDestination(){
+  $('destinationField').hidden=!!subcategory.value;
+  destination.required=!subcategory.value;
+ }
+ function updateOptions(){
+  const key=categoryKey(category.value);
+  const subs=uniqueCategories(groups.filter(p=>categoryKey(p.category)===key).map(p=>p.subcategory));
+  subcategory.innerHTML='<option value="">Remover a categoria inteira</option>'+options(subs);
+  destination.innerHTML='<option value="">Selecione</option>'+options(storeCategories.filter(name=>categoryKey(name)!==key));
+  updateDestination();
+ }
+ category.onchange=updateOptions;subcategory.onchange=updateDestination;updateOptions();
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const data=Object.fromEntries(new FormData(form));
+  const label=data.subcategory||data.category;
+  const action=data.subcategory?'Remover a subcategoria '+label+' desta categoria?':'Mover os produtos de '+label+' para '+data.destination+' e remover a classificação anterior?';
+  if(!window.confirm(action))return;
+  const submit=form.querySelector('button[type=submit]');submit.disabled=true;
+  try{
+   const result=await api('/api/equipe/classificacoes/remover','POST',data);
+   products=await api('/api/equipe/produtos');
+   if(form.isConnected)manageClassifications(result.changed+' produto(s) atualizado(s).');
+  }catch(error){if(form.isConnected)$('classificationStatus').textContent=error.message;}
+  finally{submit.disabled=false;}
+ };
+}
 async function changeProduct(button,action,ref){
  const status=$('productFeedback');
  button.disabled=true;
@@ -114,19 +154,39 @@ const accept='image/jpeg,image/png,image/webp';
 const input=(name,label,value='',type='text',extra='')=>'<label class="field">'+label+'<input name="'+name+'" type="'+type+'" value="'+e(value)+'" '+extra+'></label>';
 function editor(p){
  const initial=p||{ref:'',name:'',category:'',subcategory:'',description:'',price:0,sale:0,active:true,colors:false,sizes:false,variants:[{stock:0}]};
- const catList=[...new Set(['Bolsas','Calçados','Acessórios','Jaquetas',...products.map(x=>x.category)])];
- const subList=[...new Set(products.map(x=>x.subcategory).filter(Boolean))];
+ const classification=classifyProduct(initial);
+ const groups=products.map(classifyProduct);
+ const catList=uniqueCategories([...storeCategories,...groups.map(p=>p.category)]);
  area.innerHTML=toolbar()+`<h2>${p?'Editar produto':'Cadastrar produto'}</h2><form id="editor">
  <div class="formGrid">${input('ref','Referência',initial.ref,'text','required maxlength="50"')}${input('name','Nome',initial.name,'text','required maxlength="100"')}
- ${input('category','Categoria',initial.category,'text','list="categories" required maxlength="60"')}${input('subcategory','Subcategoria (opcional)',initial.subcategory,'text','list="subcategories" maxlength="60"')}
+ ${input('category','Categoria',classification.category,'text','list="categories" required maxlength="60"')}${input('subcategory','Subcategoria (opcional)',classification.subcategory,'text','list="subcategories" maxlength="60"')}
  ${input('price','Preço em reais',initial.price?initial.price/100:'','number','required min="0.01" max="999999.99" step="0.01"')}${input('sale','Preço promocional (opcional)',initial.sale?initial.sale/100:'','number','min="0.01" max="999999.99" step="0.01"')}</div>
- <datalist id="categories">${catList.map(x=>'<option value="'+e(x)+'"></option>').join('')}</datalist><datalist id="subcategories">${subList.map(x=>'<option value="'+e(x)+'"></option>').join('')}</datalist>
+ <datalist id="categories">${catList.map(x=>'<option value="'+e(x)+'"></option>').join('')}</datalist><datalist id="subcategories"></datalist>
  <label class="field">Descrição<textarea name="description" maxlength="1800" rows="7" aria-describedby="descriptionHelp">${e(initial.description)}</textarea><small id="descriptionHelp" class="muted">Separe os parágrafos com uma linha em branco. Escreva cada medida, material ou aviso em sua própria linha.</small></label>
  <label class="field">Foto principal<input name="mainPhoto" type="file" accept="${accept}"></label>${initial.photo?image(initial.photo,'Foto principal atual','smallImage')+' <label><input type="checkbox" name="clearMain"> Remover foto principal atual</label>':''}
  <div class="toolbar"><label><input name="active" type="checkbox" ${initial.active?'checked':''}> Visível na vitrine</label><label><input id="hasColor" name="colors" type="checkbox" ${initial.colors?'checked':''}> Tem cores</label><label><input id="hasSize" name="sizes" type="checkbox" ${initial.sizes?'checked':''}> Tem numeração/tamanho</label></div>
  <h3>Combinações e estoque</h3><p class="muted">O preço da cor vale para todos os tamanhos dela. Em branco, usa o preço ou a promoção do produto. Desmarque uma combinação para ocultá-la da vitrine sem perder seu estoque.</p><div id="variants"></div><div class="toolbar"><button class="secondary" type="button" id="newVariant">+ Adicionar combinação</button><button class="primary" id="saveProduct">Salvar produto</button></div>
  <p class="error" role="alert" id="staffError"></p></form>`;
  bind();
+ const {category,subcategory}=$('editor').elements;
+ function suggestedSubcategories(){
+  const key=categoryKey(classifyProduct({category:category.value}).category);
+  return uniqueCategories(groups.filter(p=>categoryKey(p.category)===key).map(p=>p.subcategory));
+ }
+ function updateSuggestions(){
+  $('subcategories').innerHTML=options(suggestedSubcategories());
+ }
+ category.oninput=updateSuggestions;
+ category.onchange=()=>{
+  const normalized=classifyProduct({category:category.value.trim()});
+  category.value=catList.find(name=>categoryKey(name)===categoryKey(normalized.category))||normalized.category;
+  if(!subcategory.value&&normalized.subcategory)subcategory.value=normalized.subcategory;
+  updateSuggestions();
+ };
+ subcategory.onchange=()=>{
+  subcategory.value=suggestedSubcategories().find(name=>categoryKey(name)===categoryKey(subcategory.value))||subcategory.value.trim();
+ };
+ updateSuggestions();
  const variants=$('variants');
  const colorKey=row=>row.querySelector('[name=color]').value.trim().toLocaleLowerCase('pt-BR');
  const activeControl=row=>row.querySelector('[name=variantActive]');

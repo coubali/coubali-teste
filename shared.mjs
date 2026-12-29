@@ -38,3 +38,24 @@ export function variantPhoto(p,v) {
  if(!p||!v) return '';
  return v.photos[0] || (p.colors ? p.variants.find(other=>other.color===v.color&&other.photos.length)?.photos[0]||'' : p.photo);
 }
+
+export const storeCategories=['Bolsas','Calçados femininos','Calçados masculinos','Acessórios','Mochilas, pastas e malas'];
+export const categoryKey=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
+const aliases=new Map([
+ ['calcados feminino',['Calçados femininos','']], ['calcados masculino',['Calçados masculinos','']],
+ ['botas feminina',['Calçados femininos','Botas femininas']], ['botas femininas',['Calçados femininos','Botas femininas']],
+ ['sapatilha feminina',['Calçados femininos','Sapatilha feminina']], ['rasteira',['Calçados femininos','Rasteira']],
+ ['sandalia rasteira',['Calçados femininos','Sandália rasteira']], ['saltos',['Calçados femininos','Saltos']],
+ ['papetes',['Calçados femininos','Papetes']], ['mochila de costas',['Mochilas, pastas e malas','Mochila de costas']],
+ ['necessarie',['Acessórios','Necessaire']], ['necessaire',['Acessórios','Necessaire']], ['porta celular',['Acessórios','Porta Celular']]
+]);
+export function classifyProduct(product){
+ const key=categoryKey(product.category);
+ const [category,fallback]=aliases.get(key)??[storeCategories.find(name=>categoryKey(name)===key)??product.category,''];
+ return {category,subcategory:product.subcategory||fallback};
+}
+export function uniqueCategories(values){
+ const names=new Map();
+ for(const name of values){const key=categoryKey(name);if(key&&!names.has(key))names.set(key,name);}
+ return [...names.values()];
+}

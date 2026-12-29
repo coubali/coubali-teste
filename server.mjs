@@ -4,7 +4,7 @@ import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {readFile,mkdir} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {cleanProfile,validateProfile,variantPhoto,variantPrice} from './shared.mjs';
+import {cleanProfile,validateProfile,variantPhoto,variantPrice,classifyProduct,categoryKey,storeCategories} from './shared.mjs';
 import {seed} from './seed.mjs';
 import {whatsAppSummary,whatsAppUrl} from './connector.mjs';
 const root=fileURLToPath(new URL('.',import.meta.url));
@@ -110,7 +110,10 @@ function product(input,previous) {
  if(!input||typeof input!=='object') problem(400,'Dê um nome ao produto e revise os campos.');
  const ref=clean(input.ref,50);
  const name=clean(input.name);
- const category=clean(input.category,60);
+ const classification=classifyProduct({category:clean(input.category,60),subcategory:clean(input.subcategory,60)});
+ const matches=db.prepare("SELECT json_extract(payload,'$.category') AS category,json_extract(payload,'$.subcategory') AS subcategory FROM products").all().map(classifyProduct).filter(row=>categoryKey(row.category)===categoryKey(classification.category));
+ const category=matches[0]?.category??classification.category;
+ const subcategory=matches.find(row=>categoryKey(row.subcategory)===categoryKey(classification.subcategory))?.subcategory??classification.subcategory;
  const price=input.price,sale=input.sale||0;
  if(!ref||!name||!category||!Number.isSafeInteger(price)||price<1||price>99999999||!Number.isSafeInteger(sale)||sale<0||sale>=price) problem(400,'Informe referência, nome, categoria e preços válidos. O preço promocional deve ser menor que o normal.');
  const colors=input.colors===true,sizes=input.sizes===true;
@@ -133,7 +136,7 @@ function product(input,previous) {
   pricesByColor.set(colorKey,customPrice);
   return {id,color,size,stock:v.stock,active:v.active!==false,price:customPrice,photos:v.photos.map(photo).filter(Boolean),swatch:photo(v.swatch)};
  });
- return {ref,name,category,subcategory:clean(input.subcategory,60),description:clean(input.description,1800),price,sale,colors,sizes,active:input.active===true,photo:photo(input.photo),variants};
+ return {ref,name,category,subcategory,description:clean(input.description,1800),price,sale,colors,sizes,active:input.active===true,photo:photo(input.photo),variants};
 }
 const customerTTL=180*24*60*60;
 function customerKey(req){
@@ -309,6 +312,26 @@ const app=createServer(async(req,res)=>{
    if(req.method==='GET'&&path==='/api/equipe/pedidos') return send(res,200,db.prepare('SELECT payload FROM orders WHERE COALESCE(json_extract(payload,\'$.archived\'),0)=0 ORDER BY id DESC').all().map(row=>JSON.parse(row.payload)));
    if(req.method==='POST'&&path==='/api/equipe/sair'){
     sessions.delete(id);return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});
+   }
+   if(req.method==='POST'&&path==='/api/equipe/classificacoes/remover'){
+    const input=await body(req);
+    const category=categoryKey(input?.category),subcategory=categoryKey(input?.subcategory);
+    const destination=storeCategories.find(name=>categoryKey(name)===categoryKey(input?.destination));
+    if(!category||(!subcategory&&(!destination||categoryKey(destination)===category))) problem(400,'Escolha uma classificação e, para remover uma categoria, uma categoria de destino diferente.');
+    const rows=db.prepare("SELECT ref,json_extract(payload,'$.category') AS category,json_extract(payload,'$.subcategory') AS subcategory FROM products").all();
+    const update=db.prepare("UPDATE products SET payload=json_set(payload,'$.category',?,'$.subcategory',?) WHERE ref=?");
+    let changed=0;
+    db.exec('BEGIN IMMEDIATE');
+    try{
+     for(const row of rows){
+      const current=classifyProduct(row);
+      if(categoryKey(current.category)!==category||(subcategory&&categoryKey(current.subcategory)!==subcategory))continue;
+      update.run(subcategory?current.category:destination,subcategory?'':current.subcategory,row.ref);
+      changed++;
+     }
+     db.exec('COMMIT');
+    }catch(error){db.exec('ROLLBACK');throw error;}
+    return send(res,200,{changed});
    }
    if(req.method==='POST'&&path==='/api/equipe/produtos/acao'){
     const input=await body(req),ref=clean(input?.ref,50),action=input?.action;
