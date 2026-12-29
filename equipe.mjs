@@ -15,7 +15,7 @@ function login(){
 function toolbar(){
  return '<div class="toolbar"><button class="secondary" id="products">Produtos</button><button class="secondary" id="orders">Solicitações</button><button class="secondary" id="clients">Clientes</button><button class="secondary" id="storefront">Alterar imagem da vitrine</button><button class="secondary" id="holidayTheme">Tema natalino</button><button class="secondary" id="classifications">Categorias e subcategorias</button></div>';
 }
-function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront;$('holidayTheme').onclick=holidayTheme;$('classifications').onclick=manageClassifications; }
+function bind(){ $('products').onclick=dashboard;$('orders').onclick=orders;$('clients').onclick=clients;$('storefront').onclick=storefront;$('holidayTheme').onclick=holidayTheme;$('classifications').onclick=()=>manageClassifications(); }
 async function dashboard(){
  try {products=await api('/api/equipe/produtos');}
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
@@ -78,44 +78,38 @@ async function dashboard(){
  }
 }
 const options=names=>names.map(name=>'<option value="'+e(name)+'">'+e(name)+'</option>').join('');
-function manageClassifications(message=''){
- const groups=products.map(classifyProduct);
- const names=uniqueCategories(groups.map(p=>p.category));
- area.innerHTML=toolbar()+'<h2>Categorias e subcategorias</h2>'+
- '<p>Para remover uma categoria, escolha para onde mover os produtos. Ao remover uma subcategoria, os produtos continuam na categoria atual.</p>'+
- '<form id="classificationForm"><label class="field">Categoria<select name="category" required><option value="">Selecione</option>'+options(names)+'</select></label>'+
- '<label class="field">Subcategoria<select name="subcategory"></select></label>'+
- '<label class="field" id="destinationField">Mover produtos para<select name="destination"></select></label>'+
- '<button class="secondary" type="submit">Remover classificação</button></form><p id="classificationStatus" role="status">'+e(message)+'</p>';
+async function manageClassifications(message=''){
+ area.innerHTML=toolbar()+'<h2>Categorias e subcategorias</h2><p id="classificationStatus" role="status">Carregando classificações…</p><div id="classificationList" class="staffList"></div>';
  bind();
- const form=$('classificationForm');
- const {category,subcategory,destination}=form.elements;
- function updateDestination(){
-  $('destinationField').hidden=!!subcategory.value;
-  destination.required=!subcategory.value;
- }
- function updateOptions(){
-  const key=categoryKey(category.value);
-  const subs=uniqueCategories(groups.filter(p=>categoryKey(p.category)===key).map(p=>p.subcategory));
-  subcategory.innerHTML='<option value="">Remover a categoria inteira</option>'+options(subs);
-  destination.innerHTML='<option value="">Selecione</option>'+options(storeCategories.filter(name=>categoryKey(name)!==key));
-  updateDestination();
- }
- category.onchange=updateOptions;subcategory.onchange=updateDestination;updateOptions();
- form.onsubmit=async event=>{
+ const status=$('classificationStatus'),list=$('classificationList');
+ try {products=await api('/api/equipe/produtos');}
+ catch(error){status.textContent=error.message;return;}
+ if(!list.isConnected)return;
+ status.textContent=message;
+ const categories=[...new Set(products.map(p=>p.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ list.innerHTML=categories.map(category=>{
+  const entries=products.filter(p=>p.category===category);
+  const subs=[...new Set(entries.map(p=>p.subcategory).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+  const destinations=uniqueCategories([...storeCategories,...categories].filter(name=>name!==category));
+  return '<section class="variant"><h3>'+e(category)+' <small class="muted">('+entries.length+')</small></h3>'+
+   '<form data-classification="'+e(category)+'"><div class="toolbar"><label class="field">Mover produtos para<select name="destination" required><option value="">Selecione a categoria de destino</option>'+options(destinations)+'</select></label>'+
+   '<button type="submit" class="secondary" name="subcategory" value="">Remover categoria</button></div>'+
+   (subs.length?'<ul aria-label="Subcategorias de '+e(category)+'">'+subs.map(sub=>'<li>'+e(sub)+' <button class="linkButton" type="submit" name="subcategory" value="'+e(sub)+'" formnovalidate aria-label="Remover subcategoria '+e(sub)+'">Remover</button></li>').join('')+'</ul>':'<p class="muted">Sem subcategorias cadastradas.</p>')+'</form></section>';
+ }).join('')||'<p>Nenhuma classificação cadastrada.</p>';
+ list.addEventListener('submit',async event=>{
   event.preventDefault();
-  const data=Object.fromEntries(new FormData(form));
-  const label=data.subcategory||data.category;
-  const action=data.subcategory?'Remover a subcategoria '+label+' desta categoria?':'Mover os produtos de '+label+' para '+data.destination+' e remover a classificação anterior?';
+  const form=event.target,button=event.submitter;
+  const category=form.dataset.classification,subcategory=button?.value||'';
+  const destination=form.elements.destination.value;
+  const action=subcategory?'Remover a subcategoria '+subcategory+' de '+category+'?':'Mover os produtos de '+category+' para '+destination+' e remover a categoria anterior?';
   if(!window.confirm(action))return;
-  const submit=form.querySelector('button[type=submit]');submit.disabled=true;
+  for(const control of list.querySelectorAll('button'))control.disabled=true;
   try{
-   const result=await api('/api/equipe/classificacoes/remover','POST',data);
-   products=await api('/api/equipe/produtos');
-   if(form.isConnected)manageClassifications(result.changed+' produto(s) atualizado(s).');
-  }catch(error){if(form.isConnected)$('classificationStatus').textContent=error.message;}
-  finally{submit.disabled=false;}
- };
+   const result=await api('/api/equipe/classificacoes/remover','POST',{category,subcategory,destination,exact:true});
+   if(list.isConnected)await manageClassifications(result.changed+' produto(s) atualizado(s).');
+  }catch(error){if(list.isConnected)status.textContent=error.message;}
+  finally{for(const control of list.querySelectorAll('button'))control.disabled=false;}
+ });
 }
 async function changeProduct(button,action,ref){
  const status=$('productFeedback');

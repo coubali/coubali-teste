@@ -315,9 +315,13 @@ const app=createServer(async(req,res)=>{
    }
    if(req.method==='POST'&&path==='/api/equipe/classificacoes/remover'){
     const input=await body(req);
-    const category=categoryKey(input?.category),subcategory=categoryKey(input?.subcategory);
-    const destination=storeCategories.find(name=>categoryKey(name)===categoryKey(input?.destination));
-    if(!category||(!subcategory&&(!destination||categoryKey(destination)===category))) problem(400,'Escolha uma classificação e, para remover uma categoria, uma categoria de destino diferente.');
+    const exact=input?.exact===true;
+    const key=exact?value=>String(value??''):categoryKey;
+    const category=key(input?.category),subcategory=key(input?.subcategory);
+    const requestedDestination=clean(input?.destination,60);
+    const destination=exact&&db.prepare("SELECT 1 FROM products WHERE json_extract(payload,'$.category')=? LIMIT 1").get(requestedDestination)
+     ?requestedDestination:storeCategories.find(name=>key(name)===key(requestedDestination));
+    if(!category||(!subcategory&&(!destination||key(destination)===category))) problem(400,'Escolha uma classificação e, para remover uma categoria, uma categoria de destino diferente.');
     const rows=db.prepare("SELECT ref,json_extract(payload,'$.category') AS category,json_extract(payload,'$.subcategory') AS subcategory FROM products").all();
     const update=db.prepare("UPDATE products SET payload=json_set(payload,'$.category',?,'$.subcategory',?) WHERE ref=?");
     let changed=0;
@@ -325,8 +329,10 @@ const app=createServer(async(req,res)=>{
     try{
      for(const row of rows){
       const current=classifyProduct(row);
-      if(categoryKey(current.category)!==category||(subcategory&&categoryKey(current.subcategory)!==subcategory))continue;
-      update.run(subcategory?current.category:destination,subcategory?'':current.subcategory,row.ref);
+      const match=exact?row:current;
+      if(key(match.category)!==category||(subcategory&&key(match.subcategory)!==subcategory))continue;
+      const currentCategory=classifyProduct({category:row.category}).subcategory?current.category:match.category;
+      update.run(subcategory?currentCategory:destination,subcategory?'':current.subcategory,row.ref);
       changed++;
      }
      db.exec('COMMIT');
