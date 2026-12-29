@@ -109,18 +109,18 @@ function photo(value) {
 const taxonomyKey='equipe_classificacoes';
 const savedTaxonomy=()=>JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(taxonomyKey)?.value||'[]');
 function classificationRows(){
- return db.prepare("SELECT ref,json_extract(payload,'$.category') AS category, json_extract(payload,'$.subcategory') AS subcategory FROM products").all();
+ return db.prepare("SELECT ref,json_extract(payload,'$.category') AS category, json_extract(payload,'$.subcategory') AS subcategory FROM products WHERE json_type(payload,'$.classifications') IS NULL UNION ALL SELECT ref,json_extract(link.value,'$.category'),json_extract(link.value,'$.subcategory') FROM products,json_each(payload,'$.classifications') AS link").all();
 }
 function taxonomy(rows=classificationRows(),saved=savedTaxonomy()){
  const groups=new Map();
  for(const item of [...saved,...rows]){
   if(!item.category)continue;
-  if(!groups.has(item.category))groups.set(item.category,{name:item.category,count:0,subcategories:new Map()});
+  if(!groups.has(item.category))groups.set(item.category,{name:item.category,count:0,refs:new Set(),subcategories:new Map()});
   const group=groups.get(item.category);
-  if(item.ref)group.count++;
+  if(item.ref&&!group.refs.has(item.ref)){group.refs.add(item.ref);group.count++;}
   if(item.subcategory)group.subcategories.set(item.subcategory,(group.subcategories.get(item.subcategory)||0)+(item.ref?1:0));
  }
- return [...groups.values()].map(group=>({...group,subcategories:[...group.subcategories].map(([name,count])=>({name,count}))}));
+ return [...groups.values()].map(group=>({name:group.name,count:group.count,subcategories:[...group.subcategories].map(([name,count])=>({name,count}))}));
 }
 function changeTaxonomy(input){
  const {action,level}=input||{};
@@ -150,13 +150,31 @@ function changeTaxonomy(input){
   }
   if(child&&action==='remove'&&!next.some(item=>item.category===category))next.push({category,subcategory:''});
   if(action!=='create'){
-   const update=db.prepare("UPDATE products SET payload=json_set(payload,'$.category',?,'$.subcategory',?) WHERE ref=?");
-   for(const item of affected)update.run(child?category:action==='rename'?name:destination,child?(action==='rename'?name:''):item.subcategory||'',item.ref);
+   const update=db.prepare("UPDATE products SET payload=json_set(payload,'$.category',?,'$.subcategory',?,'$.classifications',json(?)) WHERE ref=?");
+   for(const ref of new Set(affected.map(item=>item.ref))){
+    const links=rows.filter(item=>item.ref===ref).map(item=>belongs(item)?{
+     category:child?category:action==='rename'?name:destination,
+     subcategory:child?(action==='rename'?name:''):item.subcategory||''
+    }:{category:item.category,subcategory:item.subcategory||''});
+    const unique=uniqueLinks(links);
+    update.run(unique[0].category,unique[0].subcategory,JSON.stringify(unique),ref);
+   }
   }
   db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(taxonomyKey,JSON.stringify(next));
   db.exec('COMMIT');
  }catch(error){db.exec('ROLLBACK');throw error;}
  return taxonomy();
+}
+const uniqueLinks=links=>[...new Map(links.map(link=>[JSON.stringify([link.category,link.subcategory]),link])).values()];
+function selectedClassifications(input){
+ if(!Array.isArray(input)||!input.length||input.length>200)problem(400,'Selecione ao menos uma categoria ou subcategoria cadastrada.');
+ const groups=taxonomy();
+ return uniqueLinks(input.map(link=>{
+  const group=groups.find(group=>group.name===link?.category);
+  const subcategory=link?.subcategory||'';
+  if(!group||(subcategory&&!group.subcategories.some(sub=>sub.name===subcategory)))problem(400,'Uma classificação selecionada deixou de existir. Reabra o cadastro.');
+  return {category:group.name,subcategory};
+ }));
 }
 function product(input,previous) {
  if(!input||typeof input!=='object') problem(400,'Dê um nome ao produto e revise os campos.');
@@ -164,8 +182,9 @@ function product(input,previous) {
  const name=clean(input.name);
  const classification=classifyProduct({category:clean(input.category,60),subcategory:clean(input.subcategory,60)});
  const matches=db.prepare("SELECT json_extract(payload,'$.category') AS category,json_extract(payload,'$.subcategory') AS subcategory FROM products").all().map(classifyProduct).filter(row=>categoryKey(row.category)===categoryKey(classification.category));
- const category=matches[0]?.category??classification.category;
- const subcategory=matches.find(row=>categoryKey(row.subcategory)===categoryKey(classification.subcategory))?.subcategory??classification.subcategory;
+ const classifications=input.classifications===undefined?null:selectedClassifications(input.classifications);
+ const category=classifications?.[0].category??matches[0]?.category??classification.category;
+ const subcategory=classifications?.[0].subcategory??matches.find(row=>categoryKey(row.subcategory)===categoryKey(classification.subcategory))?.subcategory??classification.subcategory;
  const price=input.price,sale=input.sale||0;
  if(!ref||!name||!category||!Number.isSafeInteger(price)||price<1||price>99999999||!Number.isSafeInteger(sale)||sale<0||sale>=price) problem(400,'Informe referência, nome, categoria e preços válidos. O preço promocional deve ser menor que o normal.');
  const colors=input.colors===true,sizes=input.sizes===true;
@@ -188,7 +207,7 @@ function product(input,previous) {
   pricesByColor.set(colorKey,customPrice);
   return {id,color,size,stock:v.stock,active:v.active!==false,price:customPrice,photos:v.photos.map(photo).filter(Boolean),swatch:photo(v.swatch)};
  });
- return {ref,name,category,subcategory,description:clean(input.description,1800),price,sale,colors,sizes,active:input.active===true,photo:photo(input.photo),variants};
+ return {ref,name,category,subcategory,...(classifications?{classifications}:{}),description:clean(input.description,1800),price,sale,colors,sizes,active:input.active===true,photo:photo(input.photo),variants};
 }
 const customerTTL=180*24*60*60;
 function customerKey(req){

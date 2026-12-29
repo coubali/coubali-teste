@@ -223,19 +223,22 @@ const accept='image/jpeg,image/png,image/webp';
 const input=(name,label,value='',type='text',extra='')=>'<label class="field">'+label+'<input name="'+name+'" type="'+type+'" value="'+e(value)+'" '+extra+'></label>';
 function editor(p){
  const initial=p||{ref:'',name:'',category:'',subcategory:'',description:'',price:0,sale:0,active:true,colors:false,sizes:false,variants:[{stock:0}]};
- const names=key=>uniqueCategories(key==='category'?registeredClassifications.map(group=>group.name):registeredClassifications.flatMap(group=>group.subcategories.map(sub=>sub.name))).sort((a,b)=>a.localeCompare(b,'pt-BR'));
- function classificationField(key,label,required=false){
-  const values=names(key);
-  const listId=key+'Suggestions';
-  return '<div>'+input(key,label,initial[key],'text','list="'+listId+'" maxlength="60"'+(required?' required':''))+
-   '<datalist id="'+listId+'">'+options(values)+'</datalist>'+
-   '<details data-classification-field="'+key+'"><summary>Ver '+(required?'categorias':'subcategorias')+' cadastradas</summary>'+
-   (values.length?'<select aria-label="'+e(label)+' cadastrada"><option value="">Selecione</option>'+options(values)+'</select>':'<p class="muted">Nenhuma opção cadastrada.</p>')+
-   '</details></div>';
+ const selectedClassifications=initial.classifications||(initial.category?[initial]:[]);
+ const selectedKeys=new Set(selectedClassifications.map(link=>JSON.stringify([link.category,link.subcategory||''])));
+ const sortNames=(a,b)=>a.name.localeCompare(b.name,'pt-BR');
+ function classificationOption(category,subcategory=''){
+  const key=JSON.stringify([category,subcategory]);
+  return '<label class="classificationOption'+(subcategory?' classificationChild':'')+'"><span>'+e(subcategory||category)+'</span>'+
+   '<input type="checkbox" name="classification" value="'+e(key)+'"'+(selectedKeys.has(key)?' checked':'')+'></label>';
  }
+ const classificationPicker='<details class="classificationPicker" id="classificationPicker"><summary><span>Categorias e subcategorias</span><span class="classificationSummary" id="classificationSummary"></span></summary>'+
+  '<div class="classificationOptions">'+([...registeredClassifications].sort(sortNames).map(group=>
+   '<fieldset aria-label="'+e(group.name)+'">'+classificationOption(group.name)+
+   [...group.subcategories].sort(sortNames).map(sub=>classificationOption(group.name,sub.name)).join('')+'</fieldset>'
+  ).join('')||'<p>Cadastre uma categoria no menu Categorias para começar.</p>')+'</div></details>';
  area.innerHTML=toolbar()+`<h2>${p?'Editar produto':'Cadastrar produto'}</h2><form id="editor">
  <div class="formGrid">${input('ref','Referência',initial.ref,'text','required maxlength="50"')}${input('name','Nome',initial.name,'text','required maxlength="100"')}
- ${classificationField('category','Categoria',true)}${classificationField('subcategory','Subcategoria (opcional)')}
+ ${classificationPicker}
  ${input('price','Preço em reais',initial.price?initial.price/100:'','number','required min="0.01" max="999999.99" step="0.01"')}${input('sale','Preço promocional (opcional)',initial.sale?initial.sale/100:'','number','min="0.01" max="999999.99" step="0.01"')}</div>
  <label class="field">Descrição<textarea name="description" maxlength="1800" rows="7" aria-describedby="descriptionHelp">${e(initial.description)}</textarea><small id="descriptionHelp" class="muted">Separe os parágrafos com uma linha em branco. Escreva cada medida, material ou aviso em sua própria linha.</small></label>
  <label class="field">Foto principal<input name="mainPhoto" type="file" accept="${accept}"></label>${initial.photo?image(initial.photo,'Foto principal atual','smallImage')+' <label><input type="checkbox" name="clearMain"> Remover foto principal atual</label>':''}
@@ -243,18 +246,16 @@ function editor(p){
  <h3>Combinações e estoque</h3><p class="muted">O preço da cor vale para todos os tamanhos dela. Em branco, usa o preço ou a promoção do produto. Desmarque uma combinação para ocultá-la da vitrine sem perder seu estoque.</p><div id="variants"></div><div class="toolbar"><button class="secondary" type="button" id="newVariant">+ Adicionar combinação</button><button class="primary" id="saveProduct">Salvar produto</button></div>
  <p class="error" role="alert" id="staffError"></p></form>`;
  bind();
- const editorForm=$('editor');
- for(const picker of editorForm.querySelectorAll('[data-classification-field]')){
-  const field=editorForm.elements[picker.dataset.classificationField];
-  const select=picker.querySelector('select');
-  if(select)select.onchange=()=>{
-   if(!select.value)return;
-   field.value=select.value;
-   select.value='';
-   picker.open=false;
-   field.focus();
-  };
+ const picker=$('classificationPicker');
+ function updateClassificationSummary(){
+  const checked=[...picker.querySelectorAll('input:checked')];
+  $('classificationSummary').innerHTML=checked.length?checked.map(option=>{
+   const [category,sub]=JSON.parse(option.value);
+   return '<span>'+e(sub?category+' — '+sub:category)+'</span>';
+  }).join(''):'<span>Selecione as opções cadastradas</span>';
  }
+ picker.onchange=updateClassificationSummary;
+ updateClassificationSummary();
  const variants=$('variants');
  const colorKey=row=>row.querySelector('[name=color]').value.trim().toLocaleLowerCase('pt-BR');
  const activeControl=row=>row.querySelector('[name=variantActive]');
@@ -356,11 +357,16 @@ function editor(p){
   event.preventDefault();
   const form=event.currentTarget,data=new FormData(form),errorLabel=$('staffError'),submit=$('saveProduct');
   if(submit.disabled)return;
+  const classifications=data.getAll('classification').map(value=>{
+   const [category,subcategory]=JSON.parse(value);
+   return {category,subcategory};
+  });
+  if(!classifications.length){errorLabel.textContent='Selecione ao menos uma categoria ou subcategoria.';picker.open=true;picker.querySelector('summary').focus();return;}
   if([...variants.children].some(row=>row.loadingPhotos)){errorLabel.textContent='Aguarde as fotos terminarem de carregar e salve novamente.';return;}
   submit.disabled=true;errorLabel.textContent='';
   const dataFor=async (file,existing)=>file?.size?await fileData(file):existing||'';
   try{
-   const value={original:p?.ref,ref:data.get('ref'),name:data.get('name'),category:data.get('category'),subcategory:data.get('subcategory'),description:data.get('description'),price:Math.round(Number(data.get('price'))*100),sale:Math.round(Number(data.get('sale'))*100),
+   const value={original:p?.ref,ref:data.get('ref'),name:data.get('name'),classifications,description:data.get('description'),price:Math.round(Number(data.get('price'))*100),sale:Math.round(Number(data.get('sale'))*100),
     active:data.has('active'),colors:data.has('colors'),sizes:data.has('sizes'),photo:await dataFor(data.get('mainPhoto'),data.has('clearMain')?'':p?.photo),variants:[]};
    const lookup=(row,name)=>row.querySelector('[name='+name+']');
    for(const row of variants.children){

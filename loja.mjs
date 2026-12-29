@@ -58,7 +58,7 @@ function selectCatalogFilter(category,sub=''){
  if(url.href!==location.href)history.pushState(null,'',url);
  render();
 }
-const subcategoriesFor=name=>uniqueCategories(catalog.filter(p=>p.category===name).map(p=>p.subcategory));
+const subcategoriesFor=name=>uniqueCategories(catalog.flatMap(p=>p.classifications.filter(link=>link.category===name).map(link=>link.subcategory)));
 function filterButton(name,index){
  const subs=subcategoriesFor(name), selected=name===focusCategory;
  const trigger='<button class="pill" type="button" data-category="'+e(name)+'" aria-pressed="'+selected+'"'+(subs.length?' aria-expanded="false" aria-controls="subcategories-'+index+'"':'')+'>'+e(name)+'</button>';
@@ -80,8 +80,8 @@ function render(){
  $('subcategoryWrap').hidden=!sub.length;
  $('subcategory').innerHTML='<option value="">Todas</option>'+sub.map(name=>'<option value="'+e(name)+'"'+(name===subcategory?' selected':'')+'>'+e(name)+'</option>').join('');
  const query=normalized($('search').value.trim());
- const items=catalog.filter(p=>(focusCategory==='Todos'||(focusCategory==='Promoções'?hasSale(p):p.category===focusCategory))
-  &&(!subcategory||categoryKey(p.subcategory)===categoryKey(subcategory))&&normalized([p.name,p.ref,p.category,p.subcategory].join(' ')).includes(query));
+ const items=catalog.filter(p=>(focusCategory==='Todos'||(focusCategory==='Promoções'?hasSale(p):p.classifications.some(link=>link.category===focusCategory&&(!subcategory||categoryKey(link.subcategory)===categoryKey(subcategory)))))
+  &&normalized([p.name,p.ref,...p.classifications.flatMap(link=>[link.category,link.subcategory])].join(' ')).includes(query));
  $('results').textContent=items.length===1?'1 produto':items.length+' produtos';
  $('grid').innerHTML=items.map(p=>{
   const productUrl=catalogUrl(p.ref);
@@ -353,7 +353,7 @@ window.addEventListener('popstate',()=>{
 $('search').oninput=render;
 $('subcategory').onchange=event=>selectCatalogFilter(focusCategory,event.target.value);
 $('cart').onclick=()=>{if(!pending)showCart();};
-async function refresh(){catalog=(await api('/api/catalogo')).map(p=>({...p,...classifyProduct(p)}));restoreCatalogFilter();render();}
+async function refresh(){catalog=(await api('/api/catalogo')).map(p=>({...p,...classifyProduct(p),classifications:(p.classifications||[p]).map(classifyProduct)}));restoreCatalogFilter();render();}
 remember();
 refresh().then(()=>{
  if(focusCategory!=='Todos'&&!new URLSearchParams(location.search).has('produto'))$('catalogo').scrollIntoView();
