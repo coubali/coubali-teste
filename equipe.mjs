@@ -257,37 +257,72 @@ function editor(p){
  picker.onchange=updateClassificationSummary;
  updateClassificationSummary();
  const variants=$('variants');
- const colorKey=row=>row.querySelector('[name=color]').value.trim().toLocaleLowerCase('pt-BR');
- const activeControl=row=>row.querySelector('[name=variantActive]');
- const colorRows=row=>[...variants.children].filter(other=>colorKey(other)===colorKey(row));
- function updateColorButtons(){
-  const colors=$('hasColor').checked;
-  for(const row of variants.children){
-   const button=row.querySelector('[data-toggle-color]');
-   button.hidden=!colors||!colorKey(row);
-   if(!button.hidden)button.textContent=colorRows(row).some(other=>activeControl(other).checked)?'Inativar cor':'Reativar cor';
-  }
+ const rows=()=>[...variants.querySelectorAll('.variant')];
+ const field=(row,name)=>row.querySelector('[name='+name+']');
+ const activeControl=row=>field(row,'variantActive');
+ function updateGroup(group){
+  const members=[...group.querySelectorAll('.variant')];
+  for(const row of members) row.querySelector('[data-remove-variant]').hidden=!$('hasSize').checked&&members.length===1;
+  const toggle=group.querySelector('[data-toggle-color]');
+  toggle.textContent=members.some(row=>activeControl(row).checked)?'Inativar cor':'Reativar cor';
  }
- function setFields(){
+ function groupRows(){
+  const members=rows(),groups=new Map();
   const colors=$('hasColor').checked,sizes=$('hasSize').checked;
-  for(const row of variants.children){
-   for(const [key,visible] of [['color',colors],['size',sizes]]){
-    const control=row.querySelector('[name='+key+']');control.required=visible;control.closest('label').hidden=!visible;
-   }
-   row.querySelector('[name=swatch]').closest('label').hidden=!colors;
-   row.querySelector('[name=variantPrice]').closest('label').hidden=!colors;
+  variants.replaceChildren();
+  for(const row of members){
+   field(row,'size').required=sizes;
+   field(row,'size').closest('label').hidden=!sizes;
+   field(row,'swatch').closest('label').hidden=!colors;
+   row.querySelector('[data-remove-variant]').hidden=colors&&!sizes;
+   if(!colors){variants.append(row);continue;}
+   const color=field(row,'color').value;
+   const key=color.trim().toLocaleLowerCase('pt-BR')||row;
+   if(!groups.has(key))groups.set(key,addGroup(color,field(row,'variantPrice').value));
+   const group=groups.get(key);
+   field(row,'color').value=group.querySelector('[data-group-color]').value;
+   group.querySelector('.variantSizes').append(row);
+   updateGroup(group);
   }
   $('newVariant').hidden=!colors&&!sizes;
-  updateColorButtons();
+  $('newVariant').textContent=colors?'+ Adicionar cor':'+ Adicionar tamanho';
  }
- function addVariant(v={stock:0}){
+ function addGroup(color='',price=''){
+  const group=document.createElement('section');
+  group.className='variantGroup';
+  const sizes=$('hasSize').checked;
+  group.innerHTML='<div class="formGrid">'+input('groupColor','Cor',color,'text','required maxlength="60" data-group-color')+
+   input('groupPrice','Preço da cor em reais (opcional)',price,'number','min="0.01" max="999999.99" step="0.01"')+'</div>'+
+   '<div class="toolbar"><button class="secondary" type="button" data-add-size '+(sizes?'':'hidden')+'>+ Adicionar tamanho</button>'+
+   '<button class="secondary" type="button" data-toggle-color>Inativar cor</button><button class="linkButton" type="button" data-remove-color>Remover cor</button></div><div class="variantSizes"></div>';
+  const colorInput=field(group,'groupColor'),priceInput=field(group,'groupPrice');
+  colorInput.oninput=()=>{for(const row of group.querySelectorAll('.variant'))field(row,'color').value=colorInput.value;};
+  priceInput.oninput=()=>{for(const row of group.querySelectorAll('.variant'))field(row,'variantPrice').value=priceInput.value;};
+  group.querySelector('[data-add-size]').onclick=()=>{
+   const row=addVariant({color:colorInput.value,price:priceInput.value?Math.round(priceInput.valueAsNumber*100):null,stock:0},group);
+   field(row,'size').focus();
+  };
+  group.querySelector('[data-toggle-color]').onclick=()=>{
+   const controls=[...group.querySelectorAll('[name=variantActive]')];
+   const active=!controls.some(control=>control.checked);
+   for(const control of controls)control.checked=active;
+   updateGroup(group);
+  };
+  group.querySelector('[data-remove-color]').onclick=()=>{
+   if(rows().length===group.querySelectorAll('.variant').length){$('staffError').textContent='É necessário manter uma combinação.';return;}
+   group.remove();
+  };
+  variants.append(group);
+  return group;
+ }
+ function addVariant(v={stock:0},group){
   const row=document.createElement('fieldset');
   row.className='variant';
   row.variant=v;
   row.photos=[...(v.photos||[])];
-  row.innerHTML=`<legend>Variação</legend><div class="formGrid">${input('color','Cor',v.color)}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}${input('variantPrice','Preço da cor em reais (opcional)',v.price!=null?v.price/100:'','number','min="0.01" max="999999.99" step="0.01"')}</div>
+  row.innerHTML=`<div class="formGrid">${input('color','',v.color,'hidden')}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}${input('variantPrice','',v.price!=null?v.price/100:'','hidden')}</div>
   <label><input type="checkbox" name="variantActive" ${v.active!==false?'checked':''}> Combinação ativa na vitrine</label>
-  <div class="toolbar"><button type="button" class="secondary" data-toggle-color hidden>Inativar cor</button></div>
+  <details class="variantMedia"><summary>Fotos da variação</summary>
   <div class="variantPhotoField">
    <label class="field">Adicionar fotos de detalhes<input name="photos" type="file" accept="${accept}" multiple></label>
    <p class="muted">Escolha uma ou mais fotos por vez.  <span class="variantPhotoCount" aria-live="polite"></span></p>
@@ -295,25 +330,7 @@ function editor(p){
    <p class="error variantPhotoStatus" role="alert"></p>
   </div>
   <label class="field">Foto redonda da cor<input name="swatch" type="file" accept="${accept}"></label>${v.swatch?image(v.swatch,'Amostra atual','smallImage'):''}
-  <button class="linkButton" type="button">Remover combinação</button>`;
-  const colorInput=row.querySelector('[name=color]');
-  const priceInput=row.querySelector('[name=variantPrice]');
-  const sameColorRows=()=>colorKey(row)?colorRows(row).filter(other=>other!==row):[];
-  row.querySelector('[data-toggle-color]').onclick=()=>{
-   const controls=colorRows(row).map(activeControl);
-   const activate=!controls.some(control=>control.checked);
-   for(const control of controls)control.checked=activate;
-   updateColorButtons();
-  };
-  activeControl(row).onchange=updateColorButtons;
-  colorInput.oninput=updateColorButtons;
-  colorInput.addEventListener('change',()=>{
-   const match=sameColorRows()[0];
-   if(match)priceInput.value=match.querySelector('[name=variantPrice]').value;
-  });
-  priceInput.addEventListener('input',()=>{
-   for(const other of sameColorRows())other.querySelector('[name=variantPrice]').value=priceInput.value;
-  });
+  </details><button class="linkButton" type="button" data-remove-variant>Remover combinação</button>`;
   const gallery=row.querySelector('.variantPhotos');
   const picker=row.querySelector('[name=photos]');
   const status=row.querySelector('.variantPhotoStatus');
@@ -343,16 +360,29 @@ function editor(p){
    finally{row.loadingPhotos=false;picker.disabled=false;renderPhotos();}
   };
   renderPhotos();
-  row.querySelector(':scope > button').onclick=()=>{
-   if(variants.children.length>1){row.remove();updateColorButtons();}
-   else $('staffError').textContent='É necessário manter uma combinação.';
+  const colors=$('hasColor').checked,sizes=$('hasSize').checked;
+  field(row,'size').required=sizes;
+  field(row,'size').closest('label').hidden=!sizes;
+  field(row,'swatch').closest('label').hidden=!colors;
+  activeControl(row).onchange=()=>{const owner=row.closest('.variantGroup');if(owner)updateGroup(owner);};
+  row.querySelector('[data-remove-variant]').hidden=colors&&!sizes;
+  row.querySelector('[data-remove-variant]').onclick=()=>{
+   if(rows().length<2){$('staffError').textContent='É necessário manter uma combinação.';return;}
+   const owner=row.closest('.variantGroup');
+   row.remove();
+   if(owner){if(owner.querySelector('.variant'))updateGroup(owner);else owner.remove();}
   };
-  variants.append(row);setFields();
+  (group?.querySelector('.variantSizes')||variants).append(row);
+  if(group)updateGroup(group);
   return row;
  }
  for(const v of initial.variants)addVariant(v);
- $('hasColor').onchange=setFields;$('hasSize').onchange=setFields;
- $('newVariant').onclick=()=>{const row=addVariant();row.querySelector($('hasColor').checked?'[name=color]':'[name=size]').focus();};
+ groupRows();
+ $('hasColor').onchange=groupRows;$('hasSize').onchange=groupRows;
+ $('newVariant').onclick=()=>{
+  if($('hasColor').checked){const group=addGroup();addVariant({stock:0},group);field(group,'groupColor').focus();}
+  else field(addVariant(),'size').focus();
+ };
  $('editor').onsubmit=async event=>{
   event.preventDefault();
   const form=event.currentTarget,data=new FormData(form),errorLabel=$('staffError'),submit=$('saveProduct');
@@ -362,18 +392,18 @@ function editor(p){
    return {category,subcategory};
   });
   if(!classifications.length){errorLabel.textContent='Selecione ao menos uma categoria ou subcategoria.';picker.open=true;picker.querySelector('summary').focus();return;}
-  if([...variants.children].some(row=>row.loadingPhotos)){errorLabel.textContent='Aguarde as fotos terminarem de carregar e salve novamente.';return;}
+  if(rows().some(row=>row.loadingPhotos)){errorLabel.textContent='Aguarde as fotos terminarem de carregar e salve novamente.';return;}
   submit.disabled=true;errorLabel.textContent='';
   const dataFor=async (file,existing)=>file?.size?await fileData(file):existing||'';
   try{
    const value={original:p?.ref,ref:data.get('ref'),name:data.get('name'),classifications,description:data.get('description'),price:Math.round(Number(data.get('price'))*100),sale:Math.round(Number(data.get('sale'))*100),
     active:data.has('active'),colors:data.has('colors'),sizes:data.has('sizes'),photo:await dataFor(data.get('mainPhoto'),data.has('clearMain')?'':p?.photo),variants:[]};
    const lookup=(row,name)=>row.querySelector('[name='+name+']');
-   for(const row of variants.children){
+   for(const row of rows()){
     const old=row.variant;
     const photos=[...row.photos];
     const priceField=lookup(row,'variantPrice');
-    value.variants.push({id:old.id,active:lookup(row,'variantActive').checked,price:priceField.value?Math.round(priceField.valueAsNumber*100):null,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
+    value.variants.push({id:old.id,active:lookup(row,'variantActive').checked,price:priceField.value?Math.round(Number(priceField.value)*100):null,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
    }
    const saved=await api('/api/equipe/produtos','PUT',value);
    if(!form.isConnected)return;
