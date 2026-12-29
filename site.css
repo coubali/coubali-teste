@@ -170,3 +170,90 @@ body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; backgro
 .team .classificationPicker{grid-column:1/-1;border-radius:.65rem;margin:.55rem 0}.classificationPicker summary{list-style:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.4rem}.classificationPicker summary::-webkit-details-marker{display:none}.classificationPicker summary::after{content:"⌄";grid-column:2;grid-row:1;font-size:1.15rem}.classificationPicker[open] summary::after{transform:rotate(180deg)}.classificationSummary{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.35rem}.classificationSummary span{background:var(--cream);padding:.2rem .55rem;border-radius:.35rem}.classificationOptions{max-height:20rem;overflow:auto;margin-top:.6rem}.classificationOptions fieldset{min-width:0;border:0;border-top:1px solid var(--line);padding:0;margin:0}.classificationOption{display:flex;align-items:center;justify-content:space-between;gap:1rem;min-height:44px;padding:.45rem .5rem;cursor:pointer}.classificationChild{padding-inline-start:1.5rem}.classificationOption:hover{background:var(--cream)}
 
 .variantGroup{border:1px solid var(--line);border-radius:.65rem;padding:.85rem;margin:.75rem 0}.variantGroup .variant{border:0;border-top:1px solid var(--line);margin:0;padding:.5rem 0 .5rem 1rem}.team .variantMedia{padding:.35rem 0;border:0;margin:.3rem 0}.variant .formGrid label:has(input[type=hidden]){display:none}
+
+/* Layout da área da equipe */
+.team.shell,
+body:has(main.team) > .siteHeader .shell {
+  width: auto;
+  margin-inline: clamp(1rem, 2vw, 2.5rem);
+}
+
+.teamMainMenu,
+.team #referenceSearch,
+.team #editor {
+  max-width: none;
+}
+
+.team #referenceSearch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+}
+
+.team #referenceSearch .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.staffList {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.staffList .productRow {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  margin: 0;
+  border-radius: .65rem;
+  overflow-wrap: anywhere;
+}
+
+.staffList .productThumbnail {
+  width: 100%;
+  height: clamp(9rem, 18vw, 15rem);
+  background: #fff;
+}
+
+.team .staffList .toolbar {
+  margin: .5rem 0 0;
+  align-items: center;
+}
+
+@media (max-width: 960px) {
+  .staffList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .team.shell {
+    padding-block-start: 1.5rem;
+  }
+
+  .staffList {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .team .taxonomyRow > * {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
+.team #referenceSearch {
+  margin-block: .9rem .5rem;
+}
+
+.team #referenceSearch .toolbar {
+  margin: 0;
+  align-items: center;
+}
+
+.staffList {
+  margin-block-start: .75rem;
+}
