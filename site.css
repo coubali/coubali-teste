@@ -151,3 +151,10 @@ body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; backgro
 .productDescription dd {display:inline}
 
 .productThumbnail{display:block;width:72px;height:72px;margin-top:.5rem;object-fit:contain;border:1px solid var(--line);border-radius:4px}
+
+.categoryFilter{position:relative;max-width:100%}
+.categoryOptions{position:absolute;z-index:5;inset-block-start:100%;inset-inline-start:0;min-width:100%;width:max-content;max-width:16rem;max-height:18rem;overflow:auto;margin:0;padding:.3rem;list-style:none;background:#fff;border:1px solid var(--line);border-radius:.55rem;box-shadow:0 .35rem 1rem #0002}
+.categoryFilter:last-child .categoryOptions{inset-inline-start:auto;inset-inline-end:0}
+.categoryOptions button{display:block;width:100%;padding:.55rem .65rem;text-align:start;border:0;border-radius:.3rem;background:transparent;color:var(--navy);white-space:normal}
+.categoryOptions button:hover,.categoryOptions button[aria-current=true]{background:var(--cream)}
+@media(max-width:650px){.categoryOptions,.categoryFilter:last-child .categoryOptions{position:static;width:100%;min-width:0;max-width:100%;box-shadow:none}.categoryOptions button{min-height:44px}}
