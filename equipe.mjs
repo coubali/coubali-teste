@@ -273,21 +273,33 @@ function editor(p){
   for(const row of members){
    field(row,'size').required=sizes;
    field(row,'size').closest('label').hidden=!sizes;
-   field(row,'swatch').closest('label').hidden=!colors;
    row.querySelector('[data-remove-variant]').hidden=colors&&!sizes;
    if(!colors){variants.append(row);continue;}
    const color=field(row,'color').value;
    const key=color.trim().toLocaleLowerCase('pt-BR')||row;
-   if(!groups.has(key))groups.set(key,addGroup(color,field(row,'variantPrice').value));
+   if(!groups.has(key))groups.set(key,addGroup(color,field(row,'variantPrice').value,row.colorMedia));
    const group=groups.get(key);
    field(row,'color').value=group.querySelector('[data-group-color]').value;
-   group.querySelector('.variantSizes').append(row);
+   attachVariant(group,row);
    updateGroup(group);
   }
   $('newVariant').hidden=!colors&&!sizes;
   $('newVariant').textContent=colors?'+ Adicionar cor':'+ Adicionar tamanho';
  }
- function addGroup(color='',price=''){
+ function attachVariant(group,row){
+  const media=group.media;
+  if(row.colorMedia!==media){
+   media.photos=[...new Set([...media.photos,...(row.variant.photos||[])])];
+   if(!media.swatch&&row.variant.swatch){
+    media.swatch=row.variant.swatch;
+    media.querySelector('.currentSwatch').innerHTML=image(media.swatch,'Amostra atual','smallImage');
+   }
+   media.renderPhotos();
+  }
+  row.colorMedia=media;
+  group.querySelector('.variantSizes').append(row);
+ }
+ function addGroup(color='',price='',media=createMedia()){
   const group=document.createElement('section');
   group.className='variantGroup';
   const sizes=$('hasSize').checked;
@@ -295,6 +307,8 @@ function editor(p){
    input('groupPrice','Preço da cor em reais (opcional)',price,'number','min="0.01" max="999999.99" step="0.01"')+'</div>'+
    '<div class="toolbar"><button class="secondary" type="button" data-add-size '+(sizes?'':'hidden')+'>+ Adicionar tamanho</button>'+
    '<button class="secondary" type="button" data-toggle-color>Inativar cor</button><button class="linkButton" type="button" data-remove-color>Remover cor</button></div><div class="variantSizes"></div>';
+  group.media=media;
+  group.insertBefore(media,group.querySelector('.variantSizes'));
   const colorInput=field(group,'groupColor'),priceInput=field(group,'groupPrice');
   colorInput.oninput=()=>{for(const row of group.querySelectorAll('.variant'))field(row,'color').value=colorInput.value;};
   priceInput.oninput=()=>{for(const row of group.querySelectorAll('.variant'))field(row,'variantPrice').value=priceInput.value;};
@@ -315,22 +329,19 @@ function editor(p){
   variants.append(group);
   return group;
  }
- function addVariant(v={stock:0},group){
-  const row=document.createElement('fieldset');
-  row.className='variant';
-  row.variant=v;
-  row.photos=[...(v.photos||[])];
-  row.innerHTML=`<div class="formGrid">${input('color','',v.color,'hidden')}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}${input('variantPrice','',v.price!=null?v.price/100:'','hidden')}</div>
-  <label><input type="checkbox" name="variantActive" ${v.active!==false?'checked':''}> Combinação ativa na vitrine</label>
-  <details class="variantMedia"><summary>Fotos da variação</summary>
+ function createMedia(){
+  const row=document.createElement('details');
+  row.className='variantMedia';
+  row.photos=[];
+  row.innerHTML=`<summary>Fotos da variação</summary>
   <div class="variantPhotoField">
    <label class="field">Adicionar fotos de detalhes<input name="photos" type="file" accept="${accept}" multiple></label>
    <p class="muted">Escolha uma ou mais fotos por vez.  <span class="variantPhotoCount" aria-live="polite"></span></p>
    <ul class="variantPhotos" aria-label="Fotos desta variação" hidden></ul>
    <p class="error variantPhotoStatus" role="alert"></p>
   </div>
-  <label class="field">Foto redonda da cor<input name="swatch" type="file" accept="${accept}"></label>${v.swatch?image(v.swatch,'Amostra atual','smallImage'):''}
-  </details><button class="linkButton" type="button" data-remove-variant>Remover combinação</button>`;
+  <label class="field">Foto redonda da cor<input name="swatch" type="file" accept="${accept}"></label><div class="currentSwatch"></div>
+  `;
   const gallery=row.querySelector('.variantPhotos');
   const picker=row.querySelector('[name=photos]');
   const status=row.querySelector('.variantPhotoStatus');
@@ -343,6 +354,7 @@ function editor(p){
   gallery.onclick=event=>{
    const button=event.target.closest('[data-remove-photo]');
    if(!button||row.loadingPhotos||$('saveProduct').disabled)return;
+   row.edited=true;
    row.photos.splice(Number(button.dataset.removePhoto),1);
    renderPhotos();
    picker.focus();
@@ -353,17 +365,26 @@ function editor(p){
    if(!selected.length)return;
    status.textContent='';
    if(row.photos.length+selected.length>10){status.textContent='Esta variação aceita até 10 fotos.';return;}
-   row.loadingPhotos=true;picker.disabled=true;
+   row.edited=true;row.loadingPhotos=true;picker.disabled=true;
    try {
     for(const file of selected)row.photos.push(await fileData(file));
    }catch(error){status.textContent=error.message;}
    finally{row.loadingPhotos=false;picker.disabled=false;renderPhotos();}
   };
   renderPhotos();
+  row.renderPhotos=renderPhotos;
+  return row;
+ }
+ function addVariant(v={stock:0},group){
+  const row=document.createElement('fieldset');
+  row.className='variant';
+  row.variant=v;
+  row.innerHTML=`<div class="formGrid">${input('color','',v.color,'hidden')}${input('size','Numeração ou tamanho',v.size)}${input('stock','Quantidade disponível',v.stock,'number','required min="0" max="999999" step="1"')}${input('variantPrice','',v.price!=null?v.price/100:'','hidden')}</div>
+  <label><input type="checkbox" name="variantActive" ${v.active!==false?'checked':''}> Combinação ativa na vitrine</label>
+  <button class="linkButton" type="button" data-remove-variant>Remover combinação</button>`;
   const colors=$('hasColor').checked,sizes=$('hasSize').checked;
   field(row,'size').required=sizes;
   field(row,'size').closest('label').hidden=!sizes;
-  field(row,'swatch').closest('label').hidden=!colors;
   activeControl(row).onchange=()=>{const owner=row.closest('.variantGroup');if(owner)updateGroup(owner);};
   row.querySelector('[data-remove-variant]').hidden=colors&&!sizes;
   row.querySelector('[data-remove-variant]').onclick=()=>{
@@ -372,8 +393,8 @@ function editor(p){
    row.remove();
    if(owner){if(owner.querySelector('.variant'))updateGroup(owner);else owner.remove();}
   };
-  (group?.querySelector('.variantSizes')||variants).append(row);
-  if(group)updateGroup(group);
+  if(group){attachVariant(group,row);updateGroup(group);}
+  else variants.append(row);
   return row;
  }
  for(const v of initial.variants)addVariant(v);
@@ -392,18 +413,32 @@ function editor(p){
    return {category,subcategory};
   });
   if(!classifications.length){errorLabel.textContent='Selecione ao menos uma categoria ou subcategoria.';picker.open=true;picker.querySelector('summary').focus();return;}
-  if(rows().some(row=>row.loadingPhotos)){errorLabel.textContent='Aguarde as fotos terminarem de carregar e salve novamente.';return;}
+  const mediaGroups=[...variants.querySelectorAll('.variantMedia')];
+  if(mediaGroups.some(media=>media.edited&&media.photos.length>10)){errorLabel.textContent='Deixe até 10 fotos por cor antes de salvar.';return;}
+  if(mediaGroups.some(media=>media.loadingPhotos)){errorLabel.textContent='Aguarde as fotos terminarem de carregar e salve novamente.';return;}
   submit.disabled=true;errorLabel.textContent='';
   const dataFor=async (file,existing)=>file?.size?await fileData(file):existing||'';
   try{
    const value={original:p?.ref,ref:data.get('ref'),name:data.get('name'),classifications,description:data.get('description'),price:Math.round(Number(data.get('price'))*100),sale:Math.round(Number(data.get('sale'))*100),
     active:data.has('active'),colors:data.has('colors'),sizes:data.has('sizes'),photo:await dataFor(data.get('mainPhoto'),data.has('clearMain')?'':p?.photo),variants:[]};
    const lookup=(row,name)=>row.querySelector('[name='+name+']');
+   const sharedMedia=new Map();
    for(const row of rows()){
     const old=row.variant;
-    const photos=[...row.photos];
+    const media=row.closest('.variantGroup')?.media;
+    let photos={photos:old.photos||[],swatch:old.swatch||''};
+    if(media&&media.photos.length<=10){
+     if(sharedMedia.has(media))photos={mediaFrom:sharedMedia.get(media)};
+     else{
+      sharedMedia.set(media,value.variants.length);
+      photos={photos:media.photos,swatch:await dataFor(field(media,'swatch').files[0],media.swatch)};
+     }
+    }else if(media){
+     photos.swatch=await dataFor(field(media,'swatch').files[0],old.swatch||media.swatch);
+     if(!old.id)photos.photos=media.photos.slice(0,10);
+    }
     const priceField=lookup(row,'variantPrice');
-    value.variants.push({id:old.id,active:lookup(row,'variantActive').checked,price:priceField.value?Math.round(Number(priceField.value)*100):null,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,photos,swatch:await dataFor(lookup(row,'swatch').files[0],old.swatch)});
+    value.variants.push({id:old.id,active:lookup(row,'variantActive').checked,price:priceField.value?Math.round(Number(priceField.value)*100):null,color:lookup(row,'color').value,size:lookup(row,'size').value,stock:lookup(row,'stock').valueAsNumber,...photos});
    }
    const saved=await api('/api/equipe/produtos','PUT',value);
    if(!form.isConnected)return;

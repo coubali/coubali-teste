@@ -191,7 +191,8 @@ function product(input,previous) {
  if(!Array.isArray(input.variants)||input.variants.length<1||input.variants.length>150) problem(400,'Cadastre entre 1 e 150 combinações.');
  const ids=new Set(), combinations=new Set();
  const pricesByColor=new Map();
- const variants=input.variants.map(v=>{
+ const mediaByIndex=new Map();
+ const variants=input.variants.map((v,index)=>{
   const color=colors?clean(v?.color,60):'',size=sizes?clean(v?.size,35):'';
   const combination=JSON.stringify([color.toLocaleLowerCase('pt-BR'),size.toLocaleLowerCase('pt-BR')]);
   if((colors&&!color)||(sizes&&!size)||combinations.has(combination)||!Number.isSafeInteger(v?.stock)||v.stock<0||v.stock>999999) problem(400,'Revise cores, numerações e estoques. Cada combinação deve ser única.');
@@ -199,13 +200,23 @@ function product(input,previous) {
   let id=previous?.variants.find(old=>old.id===v.id && old.color===color && old.size===size)?.id;
   if(!id||ids.has(id)) id=randomBytes(10).toString('hex');
   ids.add(id);
-  if(!Array.isArray(v.photos)||v.photos.length>10) problem(400,'Use até 10 fotos por combinação.');
+
   const customPrice=colors?(v.price??null):null;
   if(customPrice!==null&&(!Number.isSafeInteger(customPrice)||customPrice<1||customPrice>99999999)) problem(400,'Informe um preço válido para a cor.');
   const colorKey=color.toLocaleLowerCase('pt-BR');
   if(pricesByColor.has(colorKey)&&pricesByColor.get(colorKey)!==customPrice) problem(400,'Use o mesmo preço para todas as numerações da mesma cor.');
   pricesByColor.set(colorKey,customPrice);
-  return {id,color,size,stock:v.stock,active:v.active!==false,price:customPrice,photos:v.photos.map(photo).filter(Boolean),swatch:photo(v.swatch)};
+  let media;
+  if(v.mediaFrom!==undefined){
+   const source=mediaByIndex.get(v.mediaFrom);
+   if(!colors||source?.colorKey!==colorKey) problem(400,'Revise as fotos compartilhadas da cor.');
+   media=source.media;
+  }else{
+   if(!Array.isArray(v.photos)||v.photos.length>10) problem(400,'Use até 10 fotos por combinação.');
+   media={photos:v.photos.map(photo).filter(Boolean),swatch:photo(v.swatch)};
+  }
+  mediaByIndex.set(index,{colorKey,media});
+  return {id,color,size,stock:v.stock,active:v.active!==false,price:customPrice,...media};
  });
  return {ref,name,category,subcategory,...(classifications?{classifications}:{}),description:clean(input.description,1800),price,sale,colors,sizes,active:input.active===true,photo:photo(input.photo),variants};
 }
