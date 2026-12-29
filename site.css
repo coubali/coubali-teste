@@ -164,4 +164,3 @@ body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; backgro
 .teamMainMenu button:hover{background:var(--dark)}
 .teamMainMenu #menuLogout{background:transparent;color:var(--navy)}
 .teamMainMenu #menuLogout:hover{background:var(--cream)}
-.team .teamMenuSettings{max-width:44rem;margin-top:1.2rem;border:0;padding:0}

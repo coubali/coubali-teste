@@ -25,11 +25,10 @@ function teamHome(){
   '<button type="button" id="classifications">Categorias</button>'+
   '<button type="button" id="products">Produtos</button>'+
   '<button type="button" id="orders">Histórico de pedidos</button>'+
-  '<button type="button" id="menuLogout">Sair</button></nav>'+
-  '<details class="teamMenuSettings"><summary>Outras opções</summary><div class="toolbar">'+
-  '<button class="secondary" type="button" id="clients">Clientes</button>'+
-  '<button class="secondary" type="button" id="storefront">Alterar imagem da vitrine</button>'+
-  '<button class="secondary" type="button" id="holidayTheme">Tema natalino</button></div></details><p id="menuError" class="error" role="alert"></p>';
+  '<button type="button" id="clients">Clientes</button>'+
+  '<button type="button" id="storefront">Alterar imagem da vitrine</button>'+
+  '<button type="button" id="holidayTheme">Tema natalino</button>'+
+  '<button type="button" id="menuLogout">Sair</button></nav><p id="menuError" class="error" role="alert"></p>';
  bind();
  $('menuLogout').onclick=signOut;
 }
