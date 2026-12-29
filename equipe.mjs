@@ -2,6 +2,7 @@ import {$,escape as e,image,api} from './ui.mjs';
 import {fields,money,storeCategories,categoryKey,classifyProduct,uniqueCategories} from './shared.mjs';
 const area=$('teamBody');
 let products=[];
+let registeredClassifications=[];
 let referenceQuery='';
 const previousViews=[];
 let navigating=false;
@@ -64,7 +65,7 @@ function bind(){
  if($('backInTeam'))$('backInTeam').onclick=backInTeam;
 }
 async function dashboard(){
- try {products=await api('/api/equipe/produtos');}
+ try {[products,registeredClassifications]=await Promise.all([api('/api/equipe/produtos'),api('/api/equipe/classificacoes')]);}
  catch(error){if(error.status===401){login();return;}area.textContent=error.message;return;}
  $('logout').hidden=false;
  area.innerHTML=toolbar()+`<h2>Produtos</h2><button class="primary" id="newProduct">Cadastrar produto</button>
@@ -125,38 +126,65 @@ async function dashboard(){
  }
 }
 const options=names=>names.map(name=>'<option value="'+e(name)+'">'+e(name)+'</option>').join('');
-async function manageClassifications(message=''){
- area.innerHTML=toolbar()+'<h2>Categorias e subcategorias</h2><p id="classificationStatus" role="status">Carregando classificações…</p><div id="classificationList" class="staffList"></div>';
+async function manageClassifications(){
+ area.innerHTML=toolbar()+'<h2>Categorias</h2><div class="toolbar"><button type="button" class="primary" data-taxonomy="create">Cadastrar categoria</button></div>'+
+  '<p id="classificationStatus" role="status">Carregando categorias…</p><div id="classificationList" class="taxonomyList"></div>'+
+  '<dialog id="taxonomyDialog" aria-labelledby="taxonomyTitle"><form id="taxonomyForm"><h2 id="taxonomyTitle"></h2><div id="taxonomyFields"></div>'+
+  '<div class="toolbar"><button type="button" class="secondary" id="cancelTaxonomy">Cancelar</button><button type="submit" class="primary" id="submitTaxonomy">Salvar</button></div>'+
+  '<p id="taxonomyError" class="error" role="alert"></p></form></dialog>';
  bind();
- const status=$('classificationStatus'),list=$('classificationList');
- try {products=await api('/api/equipe/produtos');}
- catch(error){status.textContent=error.message;return;}
- if(!list.isConnected)return;
- status.textContent=message;
- const categories=[...new Set(products.map(p=>p.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
- list.innerHTML=categories.map(category=>{
-  const entries=products.filter(p=>p.category===category);
-  const subs=[...new Set(entries.map(p=>p.subcategory).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
-  const destinations=uniqueCategories([...storeCategories,...categories].filter(name=>name!==category));
-  return '<section class="variant"><h3>'+e(category)+' <small class="muted">('+entries.length+')</small></h3>'+
-   '<form data-classification="'+e(category)+'"><div class="toolbar"><label class="field">Mover produtos para<select name="destination" required><option value="">Selecione a categoria de destino</option>'+options(destinations)+'</select></label>'+
-   '<button type="submit" class="secondary" name="subcategory" value="">Remover categoria</button></div>'+
-   (subs.length?'<ul aria-label="Subcategorias de '+e(category)+'">'+subs.map(sub=>'<li>'+e(sub)+' <button class="linkButton" type="submit" name="subcategory" value="'+e(sub)+'" formnovalidate aria-label="Remover subcategoria '+e(sub)+'">Remover</button></li>').join('')+'</ul>':'<p class="muted">Sem subcategorias cadastradas.</p>')+'</form></section>';
- }).join('')||'<p>Nenhuma classificação cadastrada.</p>';
- list.addEventListener('submit',async event=>{
+ const list=$('classificationList'),status=$('classificationStatus'),dialog=$('taxonomyDialog'),form=$('taxonomyForm');
+ const actionButton=(action,label)=>'<button class="secondary" type="button" data-taxonomy="'+action+'">'+label+'</button>';
+ function render(groups){
+  registeredClassifications=groups;
+  list.innerHTML=[...groups].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(category=>
+   '<section class="taxonomyGroup" data-taxonomy-category="'+e(category.name)+'"><div class="taxonomyRow">'+
+   '<h3>'+e(category.name)+' <small class="muted">('+category.count+')</small></h3><div class="toolbar">'+
+   actionButton('create-child','Adicionar subcategoria')+actionButton('rename','Editar')+actionButton('remove','Excluir')+'</div></div>'+
+   (category.subcategories.length?'<ul>'+[...category.subcategories].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR')).map(sub=>
+   '<li class="taxonomyRow" data-taxonomy-child="'+e(sub.name)+'"><span>'+e(sub.name)+' <small class="muted">('+sub.count+')</small></span><div class="toolbar">'+
+   actionButton('rename','Editar')+actionButton('remove','Excluir')+'</div></li>').join('')+'</ul>':'')+'</section>'
+  ).join('')||'<p>Nenhuma categoria cadastrada.</p>';
+ }
+ let change;
+ $('cancelTaxonomy').onclick=()=>dialog.close();
+ const onAction=event=>{
+  const button=event.target.closest('[data-taxonomy]');
+  if(!button||!list.isConnected)return;
+  const category=button.closest('[data-taxonomy-category]')?.dataset.taxonomyCategory||'';
+  const subcategory=button.closest('[data-taxonomy-child]')?.dataset.taxonomyChild||'';
+  const operation=button.dataset.taxonomy;
+  const action=operation==='create-child'?'create':operation;
+  const child=operation==='create-child'||!!subcategory;
+  const label=child?'subcategoria':'categoria';
+  change={action,level:child?'subcategory':'category',category,subcategory};
+  const group=registeredClassifications.find(item=>item.name===category);
+  $('taxonomyTitle').textContent={create:'Cadastrar ',rename:'Editar ',remove:'Excluir '}[action]+label;
+  $('taxonomyError').textContent='';
+  $('submitTaxonomy').textContent=action==='remove'?'Confirmar exclusão':'Salvar';
+  const destinations=registeredClassifications.map(item=>item.name).filter(name=>name!==category);
+  $('taxonomyFields').innerHTML=action!=='remove'?input('name','Nome',action==='rename'?(subcategory||category):'','text','required maxlength="60"'):
+   '<p>'+e(subcategory||category)+'</p>'+(child?'<p>Os produtos vinculados ficam na categoria atual.</p>':group?.count?
+    '<label class="field">Mover produtos para<select name="destination" required><option value="">Selecione a categoria de destino</option>'+options(destinations)+'</select></label>':'');
+  dialog.showModal();
+ };
+ list.onclick=onAction;
+ area.querySelector('[data-taxonomy=create]').onclick=onAction;
+ form.onsubmit=async event=>{
   event.preventDefault();
-  const form=event.target,button=event.submitter;
-  const category=form.dataset.classification,subcategory=button?.value||'';
-  const destination=form.elements.destination.value;
-  const action=subcategory?'Remover a subcategoria '+subcategory+' de '+category+'?':'Mover os produtos de '+category+' para '+destination+' e remover a categoria anterior?';
-  if(!window.confirm(action))return;
-  for(const control of list.querySelectorAll('button'))control.disabled=true;
+  const submit=$('submitTaxonomy'),errorLabel=$('taxonomyError');
+  submit.disabled=true;errorLabel.textContent='';
   try{
-   const result=await api('/api/equipe/classificacoes/remover','POST',{category,subcategory,destination,exact:true});
-   if(list.isConnected)await manageClassifications(result.changed+' produto(s) atualizado(s).');
-  }catch(error){if(list.isConnected)status.textContent=error.message;}
-  finally{for(const control of list.querySelectorAll('button'))control.disabled=false;}
- });
+   const groups=await api('/api/equipe/classificacoes','POST',{...change,...Object.fromEntries(new FormData(form))});
+   if(!list.isConnected)return;
+   render(groups);dialog.close();status.textContent='Categorias atualizadas.';
+  }catch(error){errorLabel.textContent=error.message;}
+  finally{submit.disabled=false;}
+ };
+ try{
+  const groups=await api('/api/equipe/classificacoes');
+  if(list.isConnected){render(groups);status.textContent='';}
+ }catch(error){if(list.isConnected)status.textContent=error.message;}
 }
 async function changeProduct(button,action,ref){
  const status=$('productFeedback');
@@ -195,7 +223,7 @@ const accept='image/jpeg,image/png,image/webp';
 const input=(name,label,value='',type='text',extra='')=>'<label class="field">'+label+'<input name="'+name+'" type="'+type+'" value="'+e(value)+'" '+extra+'></label>';
 function editor(p){
  const initial=p||{ref:'',name:'',category:'',subcategory:'',description:'',price:0,sale:0,active:true,colors:false,sizes:false,variants:[{stock:0}]};
- const names=key=>uniqueCategories(products.map(product=>product[key])).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+ const names=key=>uniqueCategories(key==='category'?registeredClassifications.map(group=>group.name):registeredClassifications.flatMap(group=>group.subcategories.map(sub=>sub.name))).sort((a,b)=>a.localeCompare(b,'pt-BR'));
  function classificationField(key,label,required=false){
   const values=names(key);
   const listId=key+'Suggestions';

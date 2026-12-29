@@ -106,6 +106,58 @@ function photo(value) {
  if(typeof value!=='string'||value.length>3000000||!/^\/assets\/(?:demo-[0-5]\.jpg|wallet\.jpg)$|^data:image\/(?:jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(value)) problem(400,'Use uma foto JPG, PNG ou WebP válida.');
  return value;
 }
+const taxonomyKey='equipe_classificacoes';
+const savedTaxonomy=()=>JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(taxonomyKey)?.value||'[]');
+function classificationRows(){
+ return db.prepare("SELECT ref,json_extract(payload,'$.category') AS category, json_extract(payload,'$.subcategory') AS subcategory FROM products").all();
+}
+function taxonomy(rows=classificationRows(),saved=savedTaxonomy()){
+ const groups=new Map();
+ for(const item of [...saved,...rows]){
+  if(!item.category)continue;
+  if(!groups.has(item.category))groups.set(item.category,{name:item.category,count:0,subcategories:new Map()});
+  const group=groups.get(item.category);
+  if(item.ref)group.count++;
+  if(item.subcategory)group.subcategories.set(item.subcategory,(group.subcategories.get(item.subcategory)||0)+(item.ref?1:0));
+ }
+ return [...groups.values()].map(group=>({...group,subcategories:[...group.subcategories].map(([name,count])=>({name,count}))}));
+}
+function changeTaxonomy(input){
+ const {action,level}=input||{};
+ const category=String(input?.category??''),subcategory=String(input?.subcategory??'');
+ const name=clean(input?.name,60),destination=String(input?.destination??'');
+ if(!['create','rename','remove'].includes(action)||!['category','subcategory'].includes(level)||(action!=='remove'&&!name))problem(400,'Preencha a classificação.');
+ const child=level==='subcategory';
+ db.exec('BEGIN IMMEDIATE');
+ try{
+  const rows=classificationRows(),saved=savedTaxonomy(),groups=taxonomy(rows,saved);
+  const group=groups.find(item=>item.name===category);
+  const entry=child?group?.subcategories.find(item=>item.name===subcategory):group;
+  if((child&&!group)||(action!=='create'&&!entry))problem(404,'Classificação não encontrada. Atualize a lista.');
+  const siblings=child?group.subcategories:groups;
+  if(action!=='remove'&&siblings.some(item=>item!==entry&&categoryKey(item.name)===categoryKey(name)))problem(409,'Já existe uma classificação com esse nome.');
+  const affected=rows.filter(item=>item.category===category&&(!child||item.subcategory===subcategory));
+  if(action==='remove'&&!child&&affected.length&&(!groups.some(item=>item.name===destination)||destination===category))problem(400,'Selecione outra categoria para receber os produtos.');
+  const belongs=item=>item.category===category&&(!child||item.subcategory===subcategory);
+  const next=saved.filter(item=>action==='create'||!belongs(item));
+  if(action==='create')next.push({category:child?category:name,subcategory:child?name:''});
+  if(action==='rename'){
+   if(child)next.push({category,subcategory:name});
+   else {
+    next.push({category:name,subcategory:''});
+    for(const sub of group.subcategories)next.push({category:name,subcategory:sub.name});
+   }
+  }
+  if(child&&action==='remove'&&!next.some(item=>item.category===category))next.push({category,subcategory:''});
+  if(action!=='create'){
+   const update=db.prepare("UPDATE products SET payload=json_set(payload,'$.category',?,'$.subcategory',?) WHERE ref=?");
+   for(const item of affected)update.run(child?category:action==='rename'?name:destination,child?(action==='rename'?name:''):item.subcategory||'',item.ref);
+  }
+  db.prepare('INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(taxonomyKey,JSON.stringify(next));
+  db.exec('COMMIT');
+ }catch(error){db.exec('ROLLBACK');throw error;}
+ return taxonomy();
+}
 function product(input,previous) {
  if(!input||typeof input!=='object') problem(400,'Dê um nome ao produto e revise os campos.');
  const ref=clean(input.ref,50);
@@ -312,6 +364,10 @@ const app=createServer(async(req,res)=>{
    if(req.method==='GET'&&path==='/api/equipe/pedidos') return send(res,200,db.prepare('SELECT payload FROM orders WHERE COALESCE(json_extract(payload,\'$.archived\'),0)=0 ORDER BY id DESC').all().map(row=>JSON.parse(row.payload)));
    if(req.method==='POST'&&path==='/api/equipe/sair'){
     sessions.delete(id);return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)});
+   }
+   if(path==='/api/equipe/classificacoes'){
+    if(req.method==='GET')return send(res,200,taxonomy());
+    if(req.method==='POST')return send(res,200,changeTaxonomy(await body(req)));
    }
    if(req.method==='POST'&&path==='/api/equipe/classificacoes/remover'){
     const input=await body(req);

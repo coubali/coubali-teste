@@ -164,3 +164,5 @@ body:not([data-holiday-theme="off"]) .storeBenefits li { color: #652838; backgro
 .teamMainMenu button:hover{background:var(--dark)}
 .teamMainMenu #menuLogout{background:transparent;color:var(--navy)}
 .teamMainMenu #menuLogout:hover{background:var(--cream)}
+
+.taxonomyList{display:grid;gap:1rem}.taxonomyGroup{border:1px solid var(--line);border-radius:.65rem;padding:1rem}.taxonomyGroup h3{margin:0}.taxonomyGroup ul{list-style:none;padding:0 0 0 1rem;margin:0}.taxonomyGroup li{border-top:1px solid var(--line)}.taxonomyRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}.team .taxonomyRow .toolbar{margin:.55rem 0}.taxonomyGroup small{font-weight:400}.taxonomyGroup li .secondary{font-size:.9rem}
